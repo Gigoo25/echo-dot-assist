@@ -343,6 +343,7 @@ int main(int argc, char **argv)
     tap(W / 2, 70); run(2500); png("play_game"); run(20500); png("play_game_end"); run(4000);
     at(2026, 9, 15, 22, 0); run(2000); tap(150, 330); run(200); png("play_sleepy_woken");
     at(2026, 9, 15, 14, 0); run(3000);
+    tap(W / 2, 329); run(3000); png("play_princess"); run(3000); png("play_princess_2"); run(3000);
     /* the screen saver (ck): the clock once a minute (here) passed with nothing happening; mic off (a minute again:
      * the change counts); 12-hour; a request brings the face */
     line("ck 1 1"); run(61000); png("clock");

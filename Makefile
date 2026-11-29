@@ -826,6 +826,10 @@ unit-screen:
 build/uishot: tools/uishot.c $(UI_SCENE) src/ui/scene.h src/ui/ui.h src/ui/gfx.h
 	@mkdir -p build
 	cc -O2 -Wall -Wextra $$(pkg-config --cflags freetype2) tools/uishot.c $(UI_SCENE) -o $@ $$(pkg-config --libs freetype2) -lz -lm
+# the face live in a browser: same scene as uishot, driven by stdin; tools/facelive.py serves it on 127.0.0.1:8765
+build/facelive: tools/facelive.c tools/uishot.c $(UI_SCENE) src/ui/scene.h src/ui/ui.h src/ui/gfx.h
+	@mkdir -p build
+	cc -O2 -Wall -Wextra $$(pkg-config --cflags freetype2) tools/facelive.c $(UI_SCENE) -o $@ $$(pkg-config --libs freetype2) -lz -lm
 unit-json:
 	@mkdir -p build
 	cc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all tests/unit/json_test.c src/hassmic/json.c -o build/json_test && build/json_test
