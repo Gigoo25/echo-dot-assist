@@ -2,6 +2,16 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-11-29 — The Echo Show's face: princesses, sleep and play
+
+- **Princesses walk across the face when a child taps its mouth**, and only then: thirteen of them, drawn as little
+  dolls with gowns, sleeves, hair and faces of their own, each with her own walk and something beside her (a horse,
+  a snowman, a flying carpet, bluebirds, petals, bubbles...). The face watches her go with an "ooooh".
+- **At night the face is sound asleep**: eyes shut, breathing slowly, snoring with z's drifting up. A tap still
+  wakes it for a moment.
+- **Dizzy lasts as long as the tapping does** instead of stopping after a moment.
+- **The Advent wreath and the day's picture are smaller**, leaving the face more room.
+
 ## 2026-11-29 — Latin American Spanish across Spanish-speaking America
 
 - **An Echo in Argentina, Chile, Colombia, Peru and the rest of Spanish-speaking America finds where the wake word

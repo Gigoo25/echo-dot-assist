@@ -102,7 +102,6 @@ static int clock_mode(struct scene *s, int m)
 }
 int face_saver(struct scene *s) { return s->view == V_FACE && clock_mode(s, face_mode(s)); }
 
-static long long yawn_due(void);
 static long long ambient_due(struct scene *s);
 static void soon(long long *due, long long t, long long now) { if (t > now && (!*due || t < *due)) *due = t; }
 
@@ -116,7 +115,6 @@ long long face_due(struct scene *s)
     if (s->view == V_FACE && !clock_mode(s, face_mode(s))) {    /* (the clock has no eyes: no frames for blinks) */
         int m = face_mode(s);
         if (m != M_MUTE && m != M_DND) soon(&due, s->face.blink_at, s->now);
-        if (m == M_IDLE) soon(&due, yawn_due(), s->now);
         if (m == M_IDLE) soon(&due, ambient_due(s), s->now);    /* the decorations, moving */
         if (m == M_IDLE || m == M_SETUP) soon(&due, s->face.sacc_at, s->now);
     }
@@ -220,26 +218,33 @@ static struct {
     int mood; long long mood_at, until;
     long long taps[10]; int ntap;
     int follow; float fx, fy;
-    long long yawn_at, greet_until;
+    long long greet_until;
     float lastx; int dir; long long revs[8];             /* tickle: the finger turning back and forth */
-    int boops; long long nose_until;
     long long game_at, end_until; int score;            /* the catch game */
     struct { float x, y, v, ph; long long pop_at; int alive; } item[NGAME];
     int treat_held; float tx, ty; long long treat_back;  /* the treat, held, or eaten until treat_back */
     int held_long;                                      /* an eye held (heart eyes): its letting go is no tap */
     int treat_kind, treat_th, need_pick, eaten;         /* the treat out now, for which theme; the one just eaten */
-    float sep;                                          /* the eyes' distance, crossed by a boop */
+    float sep;                                          /* the eyes' distance */
     int ambient;                                        /* decorations moving: frames now and then */
+    int pw_kind, pw_dir; long long pw_start, pw_dur;   /* a princess walking across: which, which way, since when, her pace */
+    int pw_on; float pw_x;                                      /* one on screen now, and where (fraction of w) for the eyes to follow */
 } fun = { .sep = 1, .treat_th = -1 };
-static long long yawn_due(void) { return fun.yawn_at; }
 static long long ambient_due(struct scene *s) { return fun.ambient ? s->now + 66 : 0; }   /* about 15 a second */
 static void mood(struct scene *s, int m, long long ms)
 {
     fun.mood = m; fun.mood_at = s->now; fun.until = s->now + ms;
 }
-/* a tap on the face: a smile, a giggle after four quick ones, dizzy after nine */
+/* a tap on the face: a smile, a giggle after four quick ones, dizzy after nine, and dizzy for as long as the taps go on */
+static int dizzy_more(struct scene *s)                         /* dizzy now: another tap keeps it spinning */
+{
+    if (fun.mood != F_DIZZY || s->now >= fun.until) return 0;
+    fun.until = s->now + 2600;
+    return 1;
+}
 static void tapped(struct scene *s)
 {
+    if (dizzy_more(s)) return;
     memmove(fun.taps + 1, fun.taps, sizeof fun.taps - sizeof fun.taps[0]);
     fun.taps[0] = s->now; if (fun.ntap < 10) fun.ntap++;
     int quick = 0, recent = 0;
@@ -298,13 +303,27 @@ static int catch_at(struct scene *s, float px, float py)   /* a falling one unde
 static int idc, idend;
 static void ids(int from, int to) { idc = from; idend = to; }
 static int nid(void) { return idc < idend ? ID_FACE + idc++ : 0; }
+/* a zoom about a point for whatever is drawn next (zoom(): set; zoom_off(): back to 1), so a picture drawn in screen
+ * fractions can be drawn smaller without touching its numbers */
+static float zk = 1, zx, zy;
+static void zoom(float x, float y, float k) { zx = x; zy = y; zk = k; }
+static void zoom_off(void) { zk = 1; }
+#define ZX(v) (zx + ((v) - zx) * zk)
+#define ZY(v) (zy + ((v) - zy) * zk)
 static void d_rect(struct scene *s, float x0, float y0, float x1, float y1, float r, uint32_t rgb, int a)
 {
+    if (zk != 1) { x0 = ZX(x0); y0 = ZY(y0); x1 = ZX(x1); y1 = ZY(y1); r *= zk; }
     int id = nid();
     if (id) rrect(s, id, x0, y0, x1, y1, fminf(r, fminf(x1 - x0, y1 - y0) / 2), rgb, a);
 }
 static void d_dot(struct scene *s, float x, float y, float r, uint32_t rgb, int a) { d_rect(s, x - r, y - r, x + r, y + r, r, rgb, a); }
-static void d_poly(struct scene *s, const float *xy, int n, uint32_t rgb, int a) { int id = nid(); if (id) poly(s, id, xy, n, rgb, a); }
+static void d_poly(struct scene *s, const float *xy, int n, uint32_t rgb, int a)
+{
+    float z[8];
+    if (zk != 1 && n <= 4) { for (int i = 0; i < n; i++) { z[2 * i] = ZX(xy[2 * i]); z[2 * i + 1] = ZY(xy[2 * i + 1]); } xy = z; }
+    int id = nid();
+    if (id) poly(s, id, xy, n, rgb, a);
+}
 static void d_tri(struct scene *s, float x0, float y0, float x1, float y1, float x2, float y2, uint32_t rgb, int a)
 {
     float xy[6] = { x0, y0, x1, y1, x2, y2 };
@@ -324,11 +343,13 @@ static void d_seg(struct scene *s, float x0, float y0, float x1, float y1, float
 }
 static void d_arc(struct scene *s, float x, float y, float r, float t, float a0, float a1, uint32_t rgb, int a)
 {
+    if (zk != 1) { x = ZX(x); y = ZY(y); r *= zk; t *= zk; }
     int id = nid();
     if (id) arc(s, id, x, y, r, t, a0, a1, rgb, a);
 }
 static void d_text(struct scene *s, const char *str, float px, float x, float y, int align, uint32_t rgb)
 {
+    if (zk != 1) { x = ZX(x); y = ZY(y); px *= zk; }
     int id = nid();
     if (id) text(s, id, str, px, 1, s->w, x, y, align, rgb, 255);
 }
@@ -394,6 +415,362 @@ static void person(struct scene *s, float x, float g, float ht, uint32_t robe, u
     if (beard) d_dot(s, x, g - ht + 0.012f * h, 0.015f * h, 0x6D4C41, 255);
 }
 
+/* a stylised fairy-tale princess (original shapes, evoked by colour and hair), about two and a half heads tall: hair
+ * behind, a bell skirt in bands with folds and a scalloped hem, a bodice, puffed sleeves, arms with the hands at the
+ * waist, a face with bangs, big eyes and a tiara.  k picks one of the roster; Ariel a tail, Rapunzel hair to the
+ * ground, Elsa a braid and a cape, Moana a flower, Merida wild curls, Anna two braids and a cape, Mulan a bun with a
+ * comb, Jasmine trousers and a long ponytail, Snow White a bob, a collar and a bow.  P/Q: a point as fractions of her height from
+ * her middle and the ground */
+#define NPRINCESS 13
+#define P(f) (x + (f) * ht)
+#define Q(f) (g - (f) * ht)
+static void princess(struct scene *s, float x, float g, float ht, int k)
+{
+    static const uint32_t gown[NPRINCESS] = { 0x8FD3EE, 0x5E9BE0, 0x26A69A, 0xF4C430, 0xB388EB, 0xFF8FB1, 0x6FB33F, 0xE8D2A6, 0x2E6E5E,
+                                              0x2C3E70, 0x4E8C9E, 0x3CC7C0, 0xFFE066 };
+    static const uint32_t hair[NPRINCESS] = { 0xF4EBD0, 0xF7D774, 0xE53935, 0x6D4C41, 0xF7D774, 0xF5D06B, 0x2B2220, 0x2B2220, 0xD4561C,
+                                              0xB5562B, 0x1E1A1A, 0x1E1A1A, 0x1A1414 };
+    static const float flare[NPRINCESS] = { 0.13f, 0.21f, 0, 0.21f, 0.17f, 0.19f, 0.19f, 0.14f, 0.13f, 0.17f, 0.15f, 0, 0.20f };   /* the skirt's half-width at the hem */
+    static const float hend[NPRINCESS] = { 0.60f, -1, 0.30f, 0.44f, 0, 0.26f, -1, 0.30f, 0.38f, -1, -1, -1, 0.66f };        /* where the hair behind ends; -1: worn up */
+    uint32_t gw = gown[k], gd = gfx_scale(gw, 0.80f), gl = gfx_mix(gw, 0xFFFFFF, 0.45f), hr_ = hair[k], hd = gfx_mix(hr_, 0x8D6E4A, 0.30f);
+    uint32_t skin = k == 6 ? 0x9A6440 : k == 7 ? 0xC68642 : k == 11 ? 0xC98E5F : k == 12 ? 0xFBE1D2 : 0xF6CFAE, sd = gfx_scale(skin, 0.90f);
+    float hy = Q(0.79f), hr = 0.15f * ht, yw = Q(0.50f), ys = Q(0.63f);   /* head centre and radius, waist, shoulders */
+    int bare = k == 2 || k == 7 || k == 11;                     /* no sleeves: Ariel's shells, Moana's and Jasmine's tops */
+    uint32_t bod = k == 9 ? 0x2B2B3A : k == 10 ? 0xF4A7B9 : k == 12 ? 0x2350A8 : gd;   /* bodice and sleeves */
+    uint32_t slv = k == 9 ? 0x2B2B3A : k == 10 ? 0xF8D3DC : k == 12 ? 0x3D6FD0 : gl;
+
+    if (k == 0) d_quad(s, P(-0.07f), ys, P(0.07f), ys, P(0.24f), g, P(-0.24f), g, 0xC4EAFB, 235);   /* Elsa's sheer cape */
+    if (k == 9) d_quad(s, P(-0.08f), ys, P(0.08f), ys, P(0.19f), Q(0.28f), P(-0.19f), Q(0.28f), 0xC2185B, 255);   /* Anna's cape */
+    if (k == 11) for (int i = 0; i < 4; i++) {                  /* Jasmine: a long ponytail down her back, tied in bands */
+        float py = hy + (0.12f + 0.15f * i) * ht;
+        d_rect(s, P(-0.055f + 0.008f * i), py - 0.07f * ht, P(0.055f - 0.008f * i), py + 0.08f * ht, 0.05f * ht, hr_, 255);
+        d_rect(s, P(-0.045f), py + 0.065f * ht, P(0.045f), py + 0.08f * ht, 0.006f * ht, 0x26A69A, 255);
+    }
+    if (k == 8) d_arc(s, P(0.05f), Q(0.58f), 0.20f * ht, 0.025f * ht, 3.6f, 5.9f, 0x795548, 255); /* Merida's bow on her back */
+    if (hend[k] >= 0) {                                         /* the hair behind: a rounded fall, waves at its edges */
+        float bot = hend[k] > 0 ? Q(hend[k]) : g;
+        d_rect(s, P(-0.17f), hy - 0.06f * ht, P(0.17f), bot, 0.12f * ht, hr_, 255);
+        if (k == 5 || k == 7 || k == 3)                         /* waves and curls */
+            for (int i = 0; i < 4; i++) {
+                float yy = hy + 0.08f * ht + i * (bot - hy - 0.1f * ht) / 3.0f;
+                float cr = (k == 3 ? 0.032f : 0.042f) * ht;
+                d_dot(s, P(-0.165f), yy, cr, hr_, 255); d_dot(s, P(0.165f), yy, cr, hr_, 255);
+            }
+        if (k == 4) {                                           /* Rapunzel: more of it on the ground, with flowers */
+            d_rect(s, P(-0.42f), Q(0.05f), P(0.0f), g, 0.025f * ht, hr_, 255);
+            d_dot(s, P(-0.42f), Q(0.035f), 0.04f * ht, hr_, 255);
+            for (int i = 0; i < 4; i++) d_dot(s, P(-0.13f + (i & 1) * 0.26f), Q(0.62f - i * 0.14f), 0.022f * ht, i & 2 ? 0xFFFFFF : 0xF48FB1, 255);
+        }
+    }
+    if (k == 8) for (int i = 0; i < 11; i++) {                  /* Merida: a mane of wild curls to the waist */
+        float a = 3.3f + i * 0.30f, rr = 0.21f * ht;
+        d_dot(s, x + rr * cosf(a), hy - 0.01f * ht - rr * 0.9f * sinf(a) * (sinf(a) < 0 ? 1 : -1), 0.07f * ht, hr_, 255);
+    }
+    if (k == 8) for (int i = 0; i < 4; i++) {
+        d_dot(s, P(-0.19f + 0.02f * (i & 1)), hy + (0.10f + 0.07f * i) * ht, 0.06f * ht, hr_, 255);
+        d_dot(s, P(0.19f - 0.02f * (i & 1)), hy + (0.10f + 0.07f * i) * ht, 0.06f * ht, hr_, 255);
+    }
+
+    if (k == 2) {                                               /* Ariel: a tail curving to a fluke */
+        d_quad(s, P(-0.075f), yw, P(0.075f), yw, P(0.085f), Q(0.30f), P(-0.085f), Q(0.30f), gw, 255);
+        d_quad(s, P(-0.085f), Q(0.30f), P(0.085f), Q(0.30f), P(0.05f), Q(0.12f), P(-0.04f), Q(0.12f), gw, 255);
+        for (int i = 0; i < 3; i++) d_arc(s, x, Q(0.44f - i * 0.10f), 0.06f * ht, 0.012f * ht, 0.5f, 2.6f, gd, 200);   /* scales */
+        d_tri(s, P(0.0f), Q(0.14f), P(-0.17f), g, P(0.0f), Q(0.03f), 0x4DB6AC, 255);
+        d_tri(s, P(0.0f), Q(0.14f), P(0.17f), g, P(0.0f), Q(0.03f), 0x4DB6AC, 255);
+    } else if (k == 11) {                                       /* Jasmine: billowing trousers gathered at the ankles */
+        for (int e = -1; e <= 1; e += 2) {                      /* each leg: from the waist out to a billow, in to the ankle */
+            float cx = P(0.065f * e), by = Q(0.22f), bw = 0.072f * ht;
+            d_quad(s, P(0.004f * e), yw - 0.01f * ht, P(0.085f * e), yw - 0.01f * ht, cx + e * bw, by, cx - e * bw, by, gw, 255);
+            d_dot(s, cx, by, bw, gw, 255);
+            d_quad(s, cx - bw, by, cx + bw, by, P(0.035f * e) + 0.032f * ht, Q(0.07f), P(0.035f * e) - 0.032f * ht, Q(0.07f), gw, 255);
+            d_seg(s, P(0.03f * e), yw + 0.05f * ht, cx + e * 0.02f * ht, by + 0.03f * ht, 0.012f * ht, gd, 150);   /* a fold */
+            d_rect(s, P(0.035f * e) - 0.035f * ht, Q(0.075f), P(0.035f * e) + 0.035f * ht, Q(0.05f), 0.01f * ht, 0xFFC107, 255);   /* cuffs */
+            d_rect(s, P(0.035f * e) - 0.035f * ht, Q(0.05f), P(0.035f * e) + 0.045f * ht, g, 0.02f * ht, 0x26A69A, 255);   /* slippers */
+        }
+    } else {                                                    /* a bell skirt in bands, waist to hem */
+        float f = flare[k], y0 = yw, w0 = 0.065f;
+        for (int i = 1; i <= 4; i++) {
+            float t = i / 4.0f, w1 = 0.065f + (f - 0.065f) * sqrtf(t), y1 = yw + (g - yw) * t;
+            d_quad(s, P(-w0), y0 - 0.5f, P(w0), y0 - 0.5f, P(w1), y1, P(-w1), y1, gw, 255);
+            y0 = y1; w0 = w1;
+        }
+        d_quad(s, P(-0.02f), yw, P(0.02f), yw, P(0.5f * f), g, P(0.25f * f), g, gl, 90);   /* light on one side */
+        d_seg(s, P(-0.03f), yw + 0.04f * ht, P(-0.55f * f), Q(0.02f), 0.012f * ht, gd, 160);  /* folds */
+        d_seg(s, P(0.035f), yw + 0.04f * ht, P(0.70f * f), Q(0.02f), 0.012f * ht, gd, 160);
+        int n = (int)(f * 2 / 0.05f);                           /* the hem, scalloped */
+        for (int i = 0; i <= n; i++) d_dot(s, P(-f + 0.01f + i * (2 * f - 0.02f) / n), Q(0.012f), 0.026f * ht, k == 7 ? 0xD84315 : gl, 255);
+        if (k == 6) for (int i = 0; i < 4; i++) d_tri(s, P(-f + 0.03f + i * 0.5f * f), Q(0.13f), P(-f + 0.03f + (i + 1) * 0.5f * f), Q(0.13f), P(-f + 0.03f + (i + 0.5f) * 0.5f * f), Q(0.03f), gd, 255);   /* Tiana: petals */
+        if (k == 9) for (int i = 0; i < 3; i++) d_dot(s, P(-0.10f + 0.10f * i), Q(0.09f), 0.018f * ht, 0xE57373, 255);   /* Anna: rosemaling on the hem */
+        if (k == 0) for (int i = 0; i < 5; i++) sparkle(s, P(-0.09f + 0.045f * i), Q(0.10f + 0.07f * (i & 1) + 0.03f * i), 0.018f * ht, 0xFFFFFF);   /* Elsa: frost */
+    }
+
+    d_rect(s, P(-0.026f), hy + 0.6f * hr, P(0.026f), ys + 0.02f * ht, 0.01f * ht, sd, 255);   /* the neck */
+    if (bare) d_rect(s, P(-0.085f), ys, P(0.085f), yw, 0.04f * ht, skin, 255);           /* shoulders and middle */
+    else d_dot(s, x, ys + 0.004f * ht, 0.05f * ht, skin, 255);                          /* a neckline */
+    if (k == 2) { d_dot(s, P(-0.035f), ys + 0.05f * ht, 0.035f * ht, 0x8E5BD6, 255); d_dot(s, P(0.035f), ys + 0.05f * ht, 0.035f * ht, 0x8E5BD6, 255); }
+    else if (k == 7) d_rect(s, P(-0.075f), ys + 0.025f * ht, P(0.075f), ys + 0.085f * ht, 0.02f * ht, 0xD84315, 255);   /* Moana: a red top */
+    else if (k == 11) {                                         /* Jasmine: a short top off the shoulders */
+        d_rect(s, P(-0.08f), ys + 0.025f * ht, P(0.08f), ys + 0.075f * ht, 0.02f * ht, gw, 255);
+        d_dot(s, P(-0.09f), ys + 0.04f * ht, 0.03f * ht, gw, 255); d_dot(s, P(0.09f), ys + 0.04f * ht, 0.03f * ht, gw, 255);
+    }
+    else {                                                      /* the bodice, its neckline a sweetheart */
+        d_quad(s, P(-0.075f), ys + 0.02f * ht, P(0.075f), ys + 0.02f * ht, P(0.055f), yw + 0.01f * ht, P(-0.055f), yw + 0.01f * ht, bod, 255);
+        d_dot(s, P(-0.022f), ys + 0.018f * ht, 0.024f * ht, skin, 255); d_dot(s, P(0.022f), ys + 0.018f * ht, 0.024f * ht, skin, 255);
+        d_dot(s, P(-0.085f), ys + 0.03f * ht, 0.048f * ht, slv, 255);   /* puffed sleeves */
+        d_dot(s, P(0.085f), ys + 0.03f * ht, 0.048f * ht, slv, 255);
+        if (k == 12) {                                          /* Snow White: red slashes in them */
+            d_seg(s, P(-0.10f), ys + 0.01f * ht, P(-0.08f), ys + 0.06f * ht, 0.012f * ht, 0xD32F2F, 255);
+            d_seg(s, P(0.10f), ys + 0.01f * ht, P(0.08f), ys + 0.06f * ht, 0.012f * ht, 0xD32F2F, 255);
+        }
+        if (k == 9) for (int i = 0; i < 3; i++) d_dot(s, P(-0.03f + 0.03f * i), ys + 0.07f * ht, 0.010f * ht, 0xE57373, 255);   /* Anna: embroidery */
+    }
+    if (k == 10) d_rect(s, P(-0.07f), yw - 0.025f * ht, P(0.07f), yw + 0.02f * ht, 0.01f * ht, 0xD32F2F, 255);   /* Mulan: a wide red sash */
+    else d_rect(s, P(-0.06f), yw - 0.012f * ht, P(0.06f), yw + 0.012f * ht, 0.01f * ht, k == 8 ? 0xC9A227 : k == 7 ? 0x6D4C41 : k == 11 ? 0xFFC107 : gfx_mix(gw, 0xFFD54F, 0.6f), 255);   /* the sash */
+    d_seg(s, P(-0.10f), ys + 0.05f * ht, P(-0.03f), yw + 0.03f * ht, 0.034f * ht, skin, 255);   /* arms, the hands together */
+    d_seg(s, P(0.10f), ys + 0.05f * ht, P(0.03f), yw + 0.03f * ht, 0.034f * ht, skin, 255);
+    d_dot(s, P(-0.022f), yw + 0.035f * ht, 0.024f * ht, skin, 255); d_dot(s, P(0.022f), yw + 0.035f * ht, 0.024f * ht, skin, 255);
+    if (k == 3) {                                               /* Belle: a rose in her hands */
+        d_seg(s, P(0.01f), yw + 0.04f * ht, P(0.05f), Q(0.60f), 0.012f * ht, 0x2E7D32, 255);
+        d_dot(s, P(0.035f), Q(0.55f), 0.014f * ht, 0x43A047, 255);
+        d_dot(s, P(0.055f), Q(0.62f), 0.034f * ht, 0xE53935, 255);
+        d_dot(s, P(0.055f), Q(0.62f), 0.016f * ht, 0xB71C1C, 255);
+    }
+    if (k == 1) d_seg(s, P(-0.026f), ys - 0.035f * ht, P(0.026f), ys - 0.035f * ht, 0.014f * ht, 0x1E3A6E, 255);   /* Cinderella: a choker */
+    if (k == 7) d_dot(s, x, ys + 0.005f * ht, 0.022f * ht, 0x4FC3F7, 255);                /* Moana: the necklace */
+
+    d_dot(s, x, hy - 0.015f * ht, 1.08f * hr, hr_, 255);        /* hair round the head */
+    if (k == 12) {                                              /* Snow White: a bob, and a high white collar in front of it */
+        d_rect(s, P(-0.165f), hy - 0.06f * ht, P(0.165f), hy + 0.10f * ht, 0.07f * ht, hr_, 255);
+        d_quad(s, P(-0.04f), ys + 0.01f * ht, P(0.04f), ys + 0.01f * ht, P(0.18f), hy + 0.03f * ht, P(-0.18f), hy + 0.03f * ht, 0xFFFFFF, 255);
+    }
+    if (k < 9 && k != 0 && k != 1 && k != 6) {                  /* locks falling in front of the shoulders */
+        d_seg(s, P(-0.12f), hy, P(-0.13f), ys + 0.06f * ht, 0.05f * ht, hr_, 255);
+        d_seg(s, P(0.12f), hy, P(0.13f), ys + 0.06f * ht, 0.05f * ht, hr_, 255);
+    }
+    if (k == 0) {                                               /* Elsa: a braid over the shoulder, its plaits crossing */
+        d_seg(s, P(0.10f), hy + 0.06f * ht, P(0.125f), Q(0.42f), 0.055f * ht, hr_, 255);
+        for (int i = 0; i < 5; i++) {
+            float by = hy + (0.10f + 0.07f * i) * ht, bx = P(0.104f + 0.0055f * i);
+            d_seg(s, bx - 0.022f * ht, by - 0.012f * ht, bx + 0.010f * ht, by + 0.018f * ht, 0.008f * ht, hd, 255);
+        }
+        d_dot(s, P(0.127f), Q(0.41f), 0.018f * ht, 0x81D4FA, 255);   /* its tie */
+    }
+    if (k == 9) for (int e = -1; e <= 1; e += 2) {              /* Anna: two braids, one over each shoulder */
+        d_seg(s, P(0.11f * e), hy + 0.05f * ht, P(0.12f * e), Q(0.50f), 0.048f * ht, hr_, 255);
+        for (int i = 0; i < 4; i++) {
+            float by = hy + (0.09f + 0.065f * i) * ht, bx = P((0.112f + 0.002f * i) * e);
+            d_seg(s, bx - 0.019f * ht, by - 0.011f * ht, bx + 0.009f * ht, by + 0.016f * ht, 0.007f * ht, hd, 255);
+        }
+        d_dot(s, P(0.12f * e), Q(0.50f), 0.016f * ht, 0x4CAF50, 255);
+    }
+    d_dot(s, x, hy + 0.01f * ht, hr, skin, 255);                /* the face */
+    d_arc(s, x, hy + 0.015f * ht, 0.80f * hr, 0.50f * hr, 3.30f, 6.12f, hr_, 255);   /* bangs */
+    if (k == 0 || k == 4) d_tri(s, P(-0.02f), hy - 0.13f * ht, P(-0.12f), hy - 0.02f * ht, P(0.06f), hy - 0.08f * ht, hr_, 255);   /* swept to one side */
+    if (k == 1 || k == 6 || k == 10) d_dot(s, x, hy - 0.17f * ht, 0.08f * ht, hr_, 255); /* an updo */
+    if (k == 10) {                                              /* Mulan: a comb through her bun, a blossom beside it */
+        d_seg(s, P(-0.10f), hy - 0.20f * ht, P(0.10f), hy - 0.14f * ht, 0.016f * ht, 0xF06292, 255);
+        d_dot(s, P(0.10f), hy - 0.14f * ht, 0.022f * ht, 0xF8BBD0, 255);
+    }
+    if (k == 3) d_dot(s, x, hy - 0.15f * ht, 0.06f * ht, hd, 255);                       /* Belle: half up */
+    for (int e = -1; e <= 1; e += 2) {                          /* eyes with a shine and lashes */
+        float ex = P(0.052f * e), ey = hy + 0.025f * ht;
+        d_rect(s, ex - 0.018f * ht, ey - 0.027f * ht, ex + 0.018f * ht, ey + 0.027f * ht, 0.018f * ht, 0x2B1E1E, 255);
+        d_dot(s, ex - 0.006f * ht, ey - 0.010f * ht, 0.008f * ht, 0xFFFFFF, 255);
+        d_seg(s, ex + 0.010f * e * ht, ey - 0.020f * ht, ex + 0.027f * e * ht, ey - 0.024f * ht, 0.008f * ht, 0x2B1E1E, 255);
+        d_dot(s, P(0.090f * e), hy + 0.075f * ht, 0.026f * ht, 0xF48A8A, 120);   /* rosy cheeks */
+    }
+    d_arc(s, x, hy + 0.070f * ht, 0.035f * ht, 0.012f * ht, 0.35f, 2.79f, 0xC2453A, 255);  /* a smile */
+    if (k == 11) {                                              /* Jasmine: a headband with a jewel, gold earrings */
+        d_arc(s, x, hy + 0.015f * ht, 0.96f * hr, 0.10f * hr, 3.45f, 5.97f, 0x26A69A, 255);
+        d_dot(s, x, hy - 0.13f * ht, 0.022f * ht, 0x29B6F6, 255);
+        d_dot(s, P(-0.14f), hy + 0.07f * ht, 0.016f * ht, 0xFFC107, 255); d_dot(s, P(0.14f), hy + 0.07f * ht, 0.016f * ht, 0xFFC107, 255);
+    } else if (k == 12) {                                       /* Snow White: a red headband and its bow */
+        d_arc(s, x, hy + 0.015f * ht, 0.96f * hr, 0.10f * hr, 3.45f, 5.97f, 0xD32F2F, 255);
+        float bx = P(0.09f), by = hy - 0.12f * ht;
+        d_tri(s, bx, by, bx - 0.06f * ht, by - 0.04f * ht, bx - 0.05f * ht, by + 0.03f * ht, 0xD32F2F, 255);
+        d_tri(s, bx, by, bx + 0.06f * ht, by - 0.04f * ht, bx + 0.05f * ht, by + 0.03f * ht, 0xD32F2F, 255);
+        d_dot(s, bx, by, 0.016f * ht, 0xB71C1C, 255);
+    } else if (k == 7) {                                        /* Moana: a flower behind the ear */
+        float fx = P(0.12f), fy = hy + 0.01f * ht;
+        for (int i = 0; i < 5; i++) d_dot(s, fx + 0.025f * ht * cosf(i * 1.2566f), fy + 0.025f * ht * sinf(i * 1.2566f), 0.02f * ht, 0xFFF3F6, 255);
+        d_dot(s, fx, fy, 0.014f * ht, 0xFFC107, 255);
+    } else if (k < 8) {                                         /* a little tiara (Merida, Anna and Mulan wear none) */
+        float ty = hy - 0.115f * ht;
+        d_rect(s, P(-0.07f), ty - 0.008f * ht, P(0.07f), ty + 0.008f * ht, 0.008f * ht, 0xFFC107, 255);
+        d_tri(s, P(-0.065f), ty, P(-0.025f), ty, P(-0.045f), ty - 0.05f * ht, 0xFFC107, 255);
+        d_tri(s, P(-0.03f), ty, P(0.03f), ty, x, ty - 0.075f * ht, 0xFFC107, 255);
+        d_tri(s, P(0.025f), ty, P(0.065f), ty, P(0.045f), ty - 0.05f * ht, 0xFFC107, 255);
+        d_dot(s, x, ty - 0.022f * ht, 0.016f * ht, k == 0 ? 0x81D4FA : 0xFF4F81, 255);
+    }
+}
+#undef P
+#undef Q
+/* her companion or effect, drawn beside her as she crosses: Merida's horse, Moana's waves, Elsa's snow, and so on */
+static void princess_prop(struct scene *s, float x, float g, float ht, int k, int dir, float e)
+{
+    float t = e / 1000.0f;
+    switch (k) {
+    case 0:                                                     /* Elsa: snowflakes drifting after her */
+        for (int i = 0; i < 5; i++) {
+            float f = fmodf(t * 0.4f + i * 0.2f, 1);
+            sparkle(s, x - dir * (0.2f + i * 0.18f) * ht, g - 0.9f * ht + f * 0.8f * ht, 0.05f * ht, 0xCFE8FF);
+        }
+        break;
+    case 1: {                                                   /* Cinderella: a pumpkin carriage behind */
+        float px = x - dir * 0.9f * ht;
+        d_dot(s, px, g - 0.22f * ht, 0.24f * ht, 0xF57C00, 255);
+        d_seg(s, px, g - 0.44f * ht, px, g - 0.52f * ht, 0.05f * ht, 0x6D4C41, 255);
+        d_dot(s, px - 0.14f * ht, g, 0.07f * ht, 0x5D4037, 255); d_dot(s, px + 0.14f * ht, g, 0.07f * ht, 0x5D4037, 255);
+        break;
+    }
+    case 2:                                                     /* Ariel: bubbles rising */
+        for (int i = 0; i < 5; i++) {
+            float f = fmodf(t * 0.5f + i * 0.2f, 1);
+            d_arc(s, x + (i - 2) * 0.12f * ht, g - 0.3f * ht - f * 0.9f * ht, 0.05f * ht, 0.015f * ht, 0, 6.2832f, 0x9FD8EF, 200);
+        }
+        break;
+    case 3:                                                     /* Belle: her rose is in her hands (princess()) */
+        break;
+    case 4: {                                                   /* Rapunzel: a floating lantern above */
+        float lx = x + dir * 0.3f * ht, ly = g - 1.25f * ht - 0.05f * ht * sinf(t * 2);
+        d_rect(s, lx - 0.09f * ht, ly - 0.12f * ht, lx + 0.09f * ht, ly + 0.10f * ht, 0.03f * ht, 0xFFB74D, 255);
+        d_dot(s, lx, ly, 0.05f * ht, 0xFFF3C4, 255);
+        break;
+    }
+    case 5:                                                     /* Aurora: fairy sparkles around */
+        for (int i = 0; i < 4; i++) {
+            float a = t * 2 + i * 1.57f;
+            sparkle(s, x + 0.3f * ht * cosf(a), g - 0.7f * ht + 0.25f * ht * sinf(a), 0.05f * ht, i % 2 ? 0xFF8FB1 : 0x8FB1FF);
+        }
+        break;
+    case 6: {                                                   /* Tiana: a frog on a lily pad at her feet */
+        float fx = x - dir * 0.5f * ht;
+        d_dot(s, fx, g - 0.02f * ht, 0.16f * ht, 0x4CAF50, 255);
+        d_dot(s, fx, g - 0.16f * ht, 0.10f * ht, 0x66BB6A, 255);
+        d_dot(s, fx - 0.05f * ht, g - 0.24f * ht, 0.035f * ht, 0xFFFFFF, 255); d_dot(s, fx + 0.05f * ht, g - 0.24f * ht, 0.035f * ht, 0xFFFFFF, 255);
+        break;
+    }
+    case 7:                                                     /* Moana: waves rolling at her feet */
+        for (int i = 0; i < 3; i++) {
+            float wx = x - dir * (i * 0.35f) * ht + 0.1f * ht * sinf(t * 3 + i);
+            d_arc(s, wx, g - 0.02f * ht, 0.18f * ht, 0.04f * ht, 3.34f, 6.08f, 0x4FC3F7, 230);
+        }
+        break;
+    case 8: {                                                   /* Merida's horse, carrying her (she is drawn seated on it) */
+        float hx = x, hb = g - 0.45f * ht, ph = t * 8;
+        uint32_t coat = 0x8D6E63, dk = 0x4E342E;
+        d_seg(s, hx - dir * 0.30f * ht, hb - 0.08f * ht, hx - dir * (0.44f + 0.03f * sinf(ph * 0.5f)) * ht, hb + 0.22f * ht, 0.07f * ht, dk, 255);   /* the tail */
+        for (int i = 0; i < 4; i++) {                           /* legs, in pairs out of step, with hooves */
+            float lx = hx + ((i & 2) ? dir : -dir) * (0.22f - 0.05f * (i & 1)) * ht, sw = 0.06f * ht * sinf(ph + (i == 0 || i == 3 ? 0 : 3.1416f));
+            d_seg(s, lx, hb + 0.05f * ht, lx + sw, g - 0.03f * ht, 0.065f * ht, (i & 1) ? gfx_scale(coat, 0.85f) : coat, 255);
+            d_rect(s, lx + sw - 0.04f * ht, g - 0.05f * ht, lx + sw + 0.04f * ht, g, 0.015f * ht, dk, 255);
+        }
+        d_rect(s, hx - 0.32f * ht, hb - 0.15f * ht, hx + 0.32f * ht, hb + 0.15f * ht, 0.15f * ht, coat, 255);   /* the body */
+        d_quad(s, hx + dir * 0.18f * ht, hb - 0.10f * ht, hx + dir * 0.32f * ht, hb + 0.04f * ht, hx + dir * 0.50f * ht, hb - 0.36f * ht, hx + dir * 0.36f * ht, hb - 0.44f * ht, coat, 255);   /* neck */
+        d_seg(s, hx + dir * 0.42f * ht, hb - 0.44f * ht, hx + dir * 0.60f * ht, hb - 0.30f * ht, 0.14f * ht, coat, 255);   /* head */
+        d_dot(s, hx + dir * 0.60f * ht, hb - 0.30f * ht, 0.07f * ht, gfx_scale(coat, 0.8f), 255);   /* muzzle */
+        d_tri(s, hx + dir * 0.36f * ht, hb - 0.48f * ht, hx + dir * 0.44f * ht, hb - 0.50f * ht, hx + dir * 0.38f * ht, hb - 0.60f * ht, coat, 255);   /* ear */
+        d_dot(s, hx + dir * 0.47f * ht, hb - 0.43f * ht, 0.022f * ht, 0x1A1A1A, 255);   /* eye */
+        d_seg(s, hx + dir * 0.36f * ht, hb - 0.46f * ht, hx + dir * 0.20f * ht, hb - 0.12f * ht, 0.07f * ht, dk, 255);   /* mane */
+        break;
+    }
+    case 9: {                                                   /* Anna: a snowman friend hopping after her */
+        float sx = x - dir * 0.55f * ht, sy = g - 0.04f * ht * fabsf(sinf(t * 6));
+        d_seg(s, sx - 0.08f * ht, sy - 0.30f * ht, sx - 0.20f * ht, sy - (0.40f + 0.05f * sinf(t * 6)) * ht, 0.018f * ht, 0x6D4C41, 255);   /* stick arms */
+        d_seg(s, sx + 0.08f * ht, sy - 0.30f * ht, sx + 0.20f * ht, sy - (0.40f - 0.05f * sinf(t * 6)) * ht, 0.018f * ht, 0x6D4C41, 255);
+        d_dot(s, sx, sy - 0.12f * ht, 0.12f * ht, 0xFFFFFF, 255);
+        d_dot(s, sx, sy - 0.31f * ht, 0.09f * ht, 0xF5F9FF, 255);
+        d_dot(s, sx, sy - 0.47f * ht, 0.08f * ht, 0xFFFFFF, 255);
+        for (int i = 0; i < 3; i++) d_seg(s, sx, sy - 0.54f * ht, sx + (i - 1) * 0.04f * ht, sy - 0.62f * ht, 0.010f * ht, 0x6D4C41, 255);   /* twig hair */
+        d_dot(s, sx - 0.028f * ht, sy - 0.49f * ht, 0.012f * ht, 0x1A1A1A, 255); d_dot(s, sx + 0.028f * ht, sy - 0.49f * ht, 0.012f * ht, 0x1A1A1A, 255);
+        d_tri(s, sx, sy - 0.47f * ht, sx, sy - 0.44f * ht, sx + dir * 0.09f * ht, sy - 0.455f * ht, 0xFF8F00, 255);   /* carrot nose */
+        d_arc(s, sx, sy - 0.45f * ht, 0.035f * ht, 0.008f * ht, 0.4f, 2.7f, 0x1A1A1A, 255);
+        d_dot(s, sx, sy - 0.29f * ht, 0.012f * ht, 0x1A1A1A, 255); d_dot(s, sx, sy - 0.24f * ht, 0.012f * ht, 0x1A1A1A, 255);
+        break;
+    }
+    case 10:                                                    /* Mulan: cherry blossom petals drifting past */
+        for (int i = 0; i < 7; i++) {
+            float f = fmodf(t * 0.35f + i * 0.143f, 1);
+            float px = x - dir * (0.1f + f * 0.9f) * ht + 0.06f * ht * sinf(t * 3 + i * 2), py = g - (1.2f - f * 1.0f) * ht - 0.1f * ht * (i % 3);
+            d_dot(s, px, py, 0.028f * ht, i & 1 ? 0xF8BBD0 : 0xF48FB1, 230);
+            d_dot(s, px + 0.02f * ht, py - 0.012f * ht, 0.018f * ht, 0xFCE4EC, 230);
+        }
+        break;
+    case 11: {                                                  /* Jasmine: the flying carpet she rides, rippling, tassels at its ends */
+        float cy = g - 0.07f * ht, seg = 0.13f;
+        for (int i = 0; i < 5; i++) {
+            float x0 = x + (-0.325f + i * seg) * ht, x1 = x0 + seg * ht;
+            float y0 = cy + 0.03f * ht * sinf(t * 7 - dir * i * 0.9f), y1 = cy + 0.03f * ht * sinf(t * 7 - dir * (i + 1) * 0.9f);
+            d_quad(s, x0, y0 - 0.025f * ht, x1, y1 - 0.025f * ht, x1, y1 + 0.025f * ht, x0, y0 + 0.025f * ht, 0x7B1FA2, 255);
+            d_seg(s, x0, y0 + 0.022f * ht, x1, y1 + 0.022f * ht, 0.012f * ht, 0xFFC107, 255);
+            if (i == 0) for (int j = 0; j < 2; j++) d_seg(s, x0, y0 + (j ? 0.015f : -0.015f) * ht, x0 - 0.04f * ht, y0 + (j ? 0.03f : -0.005f) * ht, 0.010f * ht, 0xFFC107, 255);
+            if (i == 4) for (int j = 0; j < 2; j++) d_seg(s, x1, y1 + (j ? 0.015f : -0.015f) * ht, x1 + 0.04f * ht, y1 + (j ? 0.03f : -0.005f) * ht, 0.010f * ht, 0xFFC107, 255);
+        }
+        break;
+    }
+    case 12:                                                    /* Snow White: two bluebirds fluttering about her */
+        for (int i = 0; i < 2; i++) {
+            float a = t * 1.6f + i * 3.1416f, bx = x + 0.32f * ht * cosf(a), by = g - (0.95f + 0.12f * sinf(a * 2)) * ht, fl = sinf(t * 22 + i);
+            int fd = sinf(a) > 0 ? -1 : 1;                      /* which way it flies round */
+            float u = 1.4f * ht;                                /* a bird's own size */
+            d_dot(s, bx, by, 0.040f * u, 0x42A5F5, 255);
+            d_dot(s, bx + fd * 0.035f * u, by - 0.025f * u, 0.026f * u, 0x42A5F5, 255);
+            d_tri(s, bx + fd * 0.055f * u, by - 0.03f * u, bx + fd * 0.055f * u, by - 0.015f * u, bx + fd * 0.08f * u, by - 0.022f * u, 0xFFB300, 255);
+            d_tri(s, bx - 0.02f * u, by - 0.01f * u, bx + 0.02f * u, by - 0.01f * u, bx - fd * 0.01f * u, by - (0.01f + 0.06f * fl) * u, 0x1E88E5, 255);   /* the wing */
+            d_tri(s, bx - fd * 0.03f * u, by, bx - fd * 0.08f * u, by - 0.02f * u, bx - fd * 0.08f * u, by + 0.02f * u, 0x1E88E5, 255);   /* tail */
+        }
+        break;
+    default: break;
+    }
+}
+#define PW_MS 8000                                              /* the base time to cross; each princess takes her own pace */
+/* how each one walks: dur x the base, bob height (h), step period (ms, 0 = a glide), sway (w) */
+static const struct pwalk { float dur, bob, step, sway; } pwalk[NPRINCESS] = {
+    { 1.25f, 0.000f,   0, 0.005f },   /* Elsa: a smooth glide, hardly a step */
+    { 0.90f, 0.012f, 150, 0.002f },   /* Cinderella: light, quick steps */
+    { 1.10f, 0.006f, 220, 0.010f },   /* Ariel: a swaying glide */
+    { 1.00f, 0.010f, 180, 0.003f },   /* Belle: graceful */
+    { 0.80f, 0.030f, 120, 0.006f },   /* Rapunzel: a bouncy skip */
+    { 1.30f, 0.006f, 260, 0.006f },   /* Aurora: dreamy, slow */
+    { 0.85f, 0.014f, 150, 0.002f },   /* Tiana: brisk and steady */
+    { 0.80f, 0.022f, 130, 0.004f },   /* Moana: a big, energetic stride */
+    { 0.95f, 0.010f, 170, 0.003f },   /* Merida: a steady ride beside her horse */
+    { 0.85f, 0.018f, 140, 0.004f },   /* Anna: eager, bouncing along */
+    { 1.00f, 0.008f, 200, 0.002f },   /* Mulan: poised, measured steps */
+    { 1.15f, 0.012f,   0, 0.005f },   /* Jasmine: the carpet's floating glide */
+    { 1.05f, 0.012f, 170, 0.004f },   /* Snow White: a light, cheerful step */
+};
+static void princess_send(struct scene *s)                      /* send one across now: a tap on the mouth (the only way) */
+{
+    fun.pw_kind = (int)(frand(s) * NPRINCESS) % NPRINCESS; fun.pw_dir = frand(s) < 0.5f ? 1 : -1;
+    fun.pw_start = s->now; fun.pw_dur = (long long)(PW_MS * pwalk[fun.pw_kind].dur);
+}
+/* advance the walker (cross, leave); sets pw_on/pw_x for the eyes to follow. returns whether one is on screen */
+static int princess_update(struct scene *s, int allow)
+{
+    if (!allow) { fun.pw_start = 0; fun.pw_on = 0; return 0; }
+    if (!fun.pw_start) { fun.pw_on = 0; return 0; }
+    float u = (float)(s->now - fun.pw_start) / (float)fun.pw_dur;
+    if (u >= 1) { fun.pw_start = 0; fun.pw_on = 0; return 0; }   /* gone; the next when the mouth is tapped again */
+    fun.pw_x = fun.pw_dir > 0 ? -0.08f + 1.16f * u : 1.08f - 1.16f * u;
+    fun.pw_on = 1;
+    return 1;
+}
+/* draw her in front of everything, each with her own gait (called after the clock) */
+static void princess_draw(struct scene *s)
+{
+    if (!fun.pw_on) return;
+    float w = s->w, h = s->h, e = (float)(s->now - fun.pw_start);
+    const struct pwalk *g = &pwalk[fun.pw_kind];
+    float x = (fun.pw_x + g->sway * sinf(e / 300.0f)) * w;
+    float bob = g->step > 0 ? g->bob * fabsf(sinf(e / g->step)) : g->bob * sinf(e / 400.0f);   /* steps, or a glide's gentle rise */
+    float gy = 0.99f * h - bob * h;
+    ids(720, 900);
+    princess_prop(s, x, gy, 0.19f * h, fun.pw_kind, fun.pw_dir, e);   /* her horse, waves, snow... */
+    if (fun.pw_kind == 8) princess(s, x, gy - 0.065f * h, 0.17f * h, 8);   /* Merida rides: her skirt over the horse's side */
+    else if (fun.pw_kind == 11) princess(s, x, gy - 0.026f * h, 0.18f * h, 11);   /* Jasmine stands on her carpet */
+    else princess(s, x, gy, 0.19f * h, fun.pw_kind);
+}
 /* ---- the scenes ---- */
 static void wreath(struct scene *s, float x, float y, int lit)  /* the Advent wreath: four candles, the third rose */
 {
@@ -716,19 +1093,23 @@ static void particles(struct scene *s, int th)
 }
 /* the theme's own pictures, around the face: hats sit on it (cx, top: the eyes' middle and top edge), the rest stays
  * in the corners, clear of the eyes and the clock */
+#define ADVENT_ZOOM 0.7f
 static void decor(struct scene *s, int th, int week, int left)
 {
     float w = s->w, h = s->h, g = 0.93f * h, rx = 0.86f * w, t = (float)(s->now % 600000);
     switch (th) {
     case T_ADVENT:
+        zoom(0.06f * w, g, ADVENT_ZOOM);                        /* the wreath and the day's picture smaller, each kept on its corner */
         wreath(s, 0.12f * w, 0.88f * h, week);
+        zoom(rx + 0.06f * w, g, ADVENT_ZOOM);
         switch (story(left)) {
-        case S_ANGEL: angel(s, rx, 0.5f * h); break;
+        case S_ANGEL: zoom(rx + 0.06f * w, 0.62f * h, ADVENT_ZOOM); angel(s, rx, 0.5f * h); break;
         case S_ROAD: road(s, rx - 0.02f * w, g); break;
         case S_TOWN: town(s, rx, g); break;
         case S_SHEPHERDS: shepherds(s, rx - 0.02f * w, g); break;
         default: big_star(s, rx, 0.17f * h, 0.07f * h, g - 0.28f * h); stable(s, rx, g, 0); break;
         }
+        zoom_off();
         break;
     case T_CHRISTMAS:
         big_star(s, rx, 0.17f * h, 0.07f * h, g - 0.28f * h);
@@ -809,40 +1190,6 @@ static void wear(struct scene *s, int th, float cx, float cy, float sep, float t
         d_dot(s, RX(0, -ht), RY(0, -ht), 0.02f * w, 0xFF5C8A, 255);
     }
     (void)cy;
-}
-/* the nightcap, asleep: on the right eye and leaning in like the New Year's party hat, its top drooping over with a
- * pompom on the end, rocking a little as it breathes; Santa's red in Christmastime.  x, y the eye's top middle.  The
- * droop is a tube of overlapping dots and bars, so it bends smoothly */
-static void nightcap(struct scene *s, float x, float y, int santa)
-{
-    float w = s->w, h = s->h, ang = -0.3f + 0.025f * sinf((float)(s->now % 600000) / 1400);
-    float c = cosf(ang), sn = sinf(ang), bw = 0.05f * w, ht = 0.17f * h;
-    static const uint32_t blue[2] = { 0x5C6BC0, 0xA9B4E8 }, red[2] = { 0xD72631, 0xE53945 };
-    const uint32_t *band = santa ? red : blue;
-    y -= 0.005f * h;
-    float nw = 0.45f * bw, ny = -0.55f * ht;                    /* the cone, up to where it starts to droop */
-    d_quad(s, RX(-bw, 0), RY(-bw, 0), RX(bw, 0), RY(bw, 0), RX(nw, ny), RY(nw, ny), RX(-nw, ny), RY(-nw, ny), band[0], 255);
-    if (!santa) for (int i = 1; i < 3; i++) {                    /* two stripes, like the party hat's */
-        float f = i / 3.0f, hw = bw + (nw - bw) * f, yy = ny * f;
-        d_seg(s, RX(-hw, yy), RY(-hw, yy), RX(hw, yy), RY(hw, yy), 0.016f * h, band[1], 255);
-    }
-    enum { N = 9 };                                             /* the droop: up, over and down towards the middle */
-    float p0x = 0, p0y = ny + 0.02f * ht, p1x = 0.1f * bw, p1y = -1.05f * ht, p2x = -0.75f * bw, p2y = -1.12f * ht, p3x = -1.1f * bw, p3y = -0.55f * ht;
-    float px[N + 1], py[N + 1], pr[N + 1];
-    for (int i = 0; i <= N; i++) {
-        float u = (float)i / N, v = 1 - u;
-        px[i] = v * v * v * p0x + 3 * v * v * u * p1x + 3 * v * u * u * p2x + u * u * u * p3x;
-        py[i] = v * v * v * p0y + 3 * v * v * u * p1y + 3 * v * u * u * p2y + u * u * u * p3y;
-        pr[i] = nw * (1 - 0.7f * u);
-    }
-    for (int i = 0; i < N; i++)
-        d_seg(s, RX(px[i], py[i]), RY(px[i], py[i]), RX(px[i + 1], py[i + 1]), RY(px[i + 1], py[i + 1]), 2 * pr[i + 1], band[0], 255);
-    for (int i = 0; i <= N; i++) d_dot(s, RX(px[i], py[i]), RY(px[i], py[i]), pr[i], band[0], 255);
-    float bl = 1.1f * bw, br = 0.018f * h;                       /* the fluffy brim */
-    d_seg(s, RX(-bl, 0), RY(-bl, 0), RX(bl, 0), RY(bl, 0), 2 * br, 0xF2F2F8, 255);
-    d_dot(s, RX(-bl, 0), RY(-bl, 0), br, 0xF2F2F8, 255);
-    d_dot(s, RX(bl, 0), RY(bl, 0), br, 0xF2F2F8, 255);
-    d_dot(s, RX(p3x, p3y + 0.01f * h), RY(p3x, p3y + 0.01f * h), 0.02f * w, 0xF2F2F8, 255);   /* the pompom */
 }
 
 /* the treats to feed it: a new one after each is eaten, from what the day has */
@@ -1069,20 +1416,22 @@ static void o_mouth(struct scene *s, float x, float y, float r, uint32_t rim)
     d_dot(s, x, y, r, 0x4A1520, 255);
     d_arc(s, x, y, r, 0.3f * r, 0, 6.2832f, rim, 255);
 }
-static void nose(struct scene *s, float x, float y, float r)    /* a button nose, shining */
-{
-    d_rect(s, x - 1.25f * r, y - 0.85f * r, x + 1.25f * r, y + 0.85f * r, 0.85f * r, 0xFF8FA8, 255);
-    d_rect(s, x - 0.95f * r, y + 0.1f * r, x + 0.95f * r, y + 0.85f * r, 0.6f * r, 0xF27693, 255);
-    d_dot(s, x - 0.45f * r, y - 0.32f * r, 0.26f * r, 0xFFE3EA, 255);
-}
 
-/* the face's own play on top: a nose, a mouth, words, the game, the treat */
-static void play(struct scene *s, int th, int fm, int yawning, int sleepy, int bedtime, int left, float cx, float cy, uint32_t c)
+#define BREATH_MS 4200.0f                                       /* asleep: one breath, in then a snore out */
+static float sleep_breath(struct scene *s) { return sinf((float)s->now / BREATH_MS * 6.2832f); }
+static void z_letter(struct scene *s, float x, float y, float sz, uint32_t rgb, int a)   /* a "z" of strokes: any size, no text to render */
+{
+    float t = 0.16f * sz;
+    d_seg(s, x - sz / 2, y - sz / 2, x + sz / 2, y - sz / 2, t, rgb, a);
+    d_seg(s, x + sz / 2, y - sz / 2, x - sz / 2, y + sz / 2, t, rgb, a);
+    d_seg(s, x - sz / 2, y + sz / 2, x + sz / 2, y + sz / 2, t, rgb, a);
+}
+/* the face's own play on top: a mouth, words, the game, the treat */
+static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, int left, float cx, float cy, uint32_t c)
 {
     float w = s->w, h = s->h, my = 0.70f * h, tt = (float)(s->now - fun.mood_at);
     char buf[48], said[48]; const char *msg = NULL;
     ids(450, 520);
-    if (s->now < fun.nose_until) nose(s, cx, cy + 0.15f * h, 0.028f * h);
     switch (fm) {
     case F_SMILE: case F_WINK_L: case F_WINK_R: case F_HEARTS: case F_WAKE:
         d_arc(s, cx, my - 0.06f * h, 0.05f * w, 0.012f * w, 0.55f, 2.6f, c, 255);
@@ -1100,7 +1449,6 @@ static void play(struct scene *s, int th, int fm, int yawning, int sleepy, int b
         break;
     case F_SURPRISE: case F_CROSS:
         o_mouth(s, cx, my, 0.022f * w, c);
-        if (fm == F_CROSS) msg = "boop!";
         break;
     case F_SNEEZE:
         if (tt < 700) { o_mouth(s, cx, my, 0.012f * w + 0.006f * w * tt / 700, c); msg = "ah... ah..."; }
@@ -1127,10 +1475,8 @@ static void play(struct scene *s, int th, int fm, int yawning, int sleepy, int b
     }
     default: break;
     }
-    if (yawning) {
-        float k = clampf(sinf(clampf((s->now - fun.yawn_at) / 1600.0f, 0, 1) * 3.1416f), 0, 1);
-        if (k > 0.05f) o_mouth(s, cx, my, 0.03f * w * k, gfx_scale(c, 0.8f));
-    }
+    if (fun.pw_on && fm == F_NONE && !sleepy)                  /* a princess passing: a round "ooooh" mouth */
+        o_mouth(s, cx, my, 0.026f * w, c);
     if (fun.game_at) {                                      /* the catch game: what falls, and what was caught */
         int kind = game_kind(th);
         for (int i = 0; i < NGAME; i++) {
@@ -1164,11 +1510,16 @@ static void play(struct scene *s, int th, int fm, int yawning, int sleepy, int b
         else { snprintf(buf, sizeof buf, "%d days until Christmas", left); msg = buf; }
     }
     if (msg) d_text(s, msg, U(34), w / 2, 0.035f * h, 1, fm == F_NONE ? 0xF6D58E : 0xFFD23F);
-    if (sleepy) {                                           /* drifting off: z's beside the right eye */
-        float zx = cx + 0.165f * w + 0.15f * w, zy = cy - 0.22f * h;   /* clear of the nightcap */
-        d_text(s, "z", U(30), zx, zy, 1, gfx_scale(DIM, 0.85f));
-        d_text(s, "z", U(40), zx + U(30), zy - U(44), 1, gfx_scale(DIM, 0.75f));
-        d_text(s, "Z", U(52), zx + U(66), zy - U(98), 1, gfx_scale(DIM, 0.65f));
+    if (sleepy) {                                           /* asleep: a snore with every breath, z's drifting up from it */
+        float p = fmodf((float)s->now, BREATH_MS) / BREATH_MS, out = p < 0.45f ? 0 : sinf((p - 0.45f) / 0.55f * 3.1416f);
+        float r = 0.010f * w + 0.016f * w * out * (1 + 0.12f * sinf(s->now / 30.0f));   /* the rattle as it opens */
+        float y = my + sleep_breath(s) * 0.008f * h;
+        if (out > 0.05f) o_mouth(s, cx, y, r, gfx_scale(c, 0.9f));
+        else d_rect(s, cx - 0.012f * w, y - 0.004f * h, cx + 0.012f * w, y + 0.004f * h, 0.004f * h, gfx_scale(c, 0.9f), 255);
+        for (int i = 0; i < 3; i++) {                       /* three z's, each its own way up, growing and fading */
+            float q = fmodf(p + i / 3.0f, 1), sz = (0.025f + 0.035f * q) * h;
+            z_letter(s, cx + 0.07f * w + q * 0.36f * w, y - 0.03f * h - q * 0.40f * h, sz, gfx_scale(DIM, 0.9f), (int)(255 * (q < 0.15f ? q / 0.15f : 1 - (q - 0.15f) / 0.85f)));
+        }
     }
 }
 
@@ -1191,10 +1542,9 @@ static int eyes(struct scene *s, int m, float dt)
     int bedtime = sleepy_hour(&now_tm);                         /* no treats at night, even woken by a tap */
     if (bedtime) fun.treat_held = 0;
     if (!idle) { fun.follow = 0; fun.treat_held = 0; fun.game_at = 0; }
+    moving |= princess_update(s, idle && !sleepy && !bedtime && !fun.game_at);   /* a princess passing, sent by a tap */
     int fm = idle && s->now < fun.until ? fun.mood : F_NONE, hearts = fm == F_HEARTS;
     if (fm != F_NONE) sleepy = 0;                               /* woken by a finger */
-    int yawning = sleepy && s->now >= fun.yawn_at && s->now < fun.yawn_at + 1600;
-    if (sleepy && s->now >= fun.yawn_at + 1600) fun.yawn_at = s->now + 15000 + (long long)(frand(s) * 20000);
     switch (m) {
     case M_LISTEN: ew = 1.06f; lh = rh = 1.1f + 0.15f * lv; col = CYAN; break;
     case M_THINK: lh = 0.72f; gx = 0.035f + 0.03f * sinf(t * 6.2832f / 1600); gy = -0.07f; col = 0x8FDCFF; moving = 1; break;
@@ -1214,8 +1564,7 @@ static int eyes(struct scene *s, int m, float dt)
     case M_SETUP: col = ORANGE; break;
     default: break;
     }
-    if (sleepy) { lh = rh = 0.42f; gy = 0.035f; col = 0xC7D3F0; k = 0.75f; }   /* heavy lids, eyes low */
-    if (yawning) lh = rh = 0.2f;
+    if (sleepy) { lh = rh = 0.07f; gy = 0.04f; col = 0xC7D3F0; k = 0.7f; blinks = 0; }   /* asleep: eyes shut, low (drawn as lids) */
     if (idle && !sleepy) {                                      /* the holiday's colour in the eyes */
         if (th == T_HALLOWEEN) col = 0xFFB74D;
         else if (th == T_VALENTINE) col = 0xFFB3CF;
@@ -1248,21 +1597,25 @@ static int eyes(struct scene *s, int m, float dt)
     if (fun.follow && idle && !held) {                          /* a finger (or the treat in it): the eyes follow */
         gx = clampf((fun.fx - w / 2) / w * 0.3f, -0.11f, 0.11f); gy = clampf((fun.fy - 0.43f * h) / h * 0.3f, -0.07f, 0.07f);
     }
-    if ((m == M_IDLE || m == M_SETUP) && !fun.follow && !held) {   /* glancing about now and then */
+    if ((m == M_IDLE || m == M_SETUP) && !fun.follow && !held && !sleepy) {   /* glancing about now and then (not asleep) */
         if (s->now >= s->face.sacc_at) {
             int centre = frand(s) < 0.35f;
-            float range = sleepy ? 0.4f : 1;                    /* sleepy: hardly looking about */
-            s->face.sgx = centre ? 0 : (frand(s) - 0.5f) * 0.14f * range; s->face.sgy = centre ? 0 : (frand(s) - 0.5f) * 0.1f * range;
+            s->face.sgx = centre ? 0 : (frand(s) - 0.5f) * 0.14f; s->face.sgy = centre ? 0 : (frand(s) - 0.5f) * 0.1f;
             s->face.sacc_at = s->now + (m == M_SETUP ? 900 : 1800) + (long long)(frand(s) * (m == M_SETUP ? 1200 : 4200));
         }
         gx += s->face.sgx; gy += s->face.sgy;
+    }
+    if (fun.pw_on && idle && !held && !fun.follow) {            /* a princess passing: wide eyes follow her, an "ooooh" */
+        gx = clampf((fun.pw_x - 0.5f) * 0.3f, -0.11f, 0.11f); gy = 0.06f;
+        if (fm == F_NONE) { ew = 1.15f; lh = rh = 0.5f; }
+        moving = 1;
     }
     if (!idle && s->face.poke_at && s->now - s->face.poke_at < POKE_MS) { /* touched: a squinting smile towards the finger */
         lh = rh = 0.5f; gy -= 0.02f; gx = s->face.pokex; moving = 1;
     }
     float bl = 1;
-    if (blinks && fm != F_WINK_L && fm != F_WINK_R && fm != F_SNEEZE && fm != F_TICKLE && !yawning) {
-        int shut = sleepy ? 450 : 70, open = sleepy ? 800 : 110;   /* sleepy: slow, heavy blinks */
+    if (blinks && fm != F_WINK_L && fm != F_WINK_R && fm != F_SNEEZE && fm != F_TICKLE) {
+        int shut = 70, open = 110;
         if (s->now >= s->face.blink_at + shut + open) s->face.blink_at = s->now + 2500 + (long long)(frand(s) * 4000);
         long long b = s->now - s->face.blink_at;
         if (b >= 0 && b < shut + open) { bl = b < shut ? 1 - (float)b / shut : (float)(b - shut) / open; bl = clampf(bl, 0.06f, 1); moving = 1; }
@@ -1294,6 +1647,12 @@ static int eyes(struct scene *s, int m, float dt)
     float EW = 0.135f * w, EH = 0.38f * h, cy = 0.43f * h + f->gy.v * h, sep = 0.165f * w * fun.sep, cx = w / 2 + f->gx.v * w;
     for (int e = 0; e < 2; e++) {
         float ex = cx + (e ? sep : -sep), ww = EW * f->ew.v, hh = fmaxf(EH * (e ? f->rh.v : f->lh.v), 0.025f * h);
+        if (sleepy) {                   /* asleep: shut lids, curved down, rising and falling with the breath */
+            float r = 0.42f * EW, ly = cy - 0.55f * r + sleep_breath(s) * 0.008f * h;
+            ids(640 + 4 * e, 644 + 4 * e);
+            d_arc(s, ex, ly, r, 0.03f * h, 0.45f, 2.69f, c, 255);
+            continue;
+        }
         if (hearts) {                   /* loved: heart eyes, beating */
             ids(640 + 4 * e, 644 + 4 * e);
             heart(s, ex, cy, 0.55f * EW * (1 + 0.08f * sinf((s->now - fun.mood_at) / 110.0f)), 0xFF4F81);
@@ -1305,19 +1664,14 @@ static int eyes(struct scene *s, int m, float dt)
         float mw = 0.09f * w * f->mw.v, mh = fmaxf(0.012f * h, 0.11f * h * f->mh.v), my = 0.76f * h + f->gy.v * h;
         rrect(s, ID_FACE + 3, cx - mw / 2, my - mh / 2, cx + mw / 2, my + mh / 2, mh / 2, c, (int)(255 * clampf(f->ma.v, 0, 1)));
     }
-    if (sleepy) {
-        int xmas = th == T_CHRISTMAS || (th == T_ADVENT && left <= 1);   /* Christmas Eve to Jan 5: Santa's cap */
-        ids(420, 450); nightcap(s, cx + sep + 0.01f * w, cy - EH * 0.42f / 2, xmas);
-    }
-    else if (deco) { ids(420, 450); wear(s, th, cx, cy, sep, cy - EH / 2); }
+    if (deco && !sleepy) { ids(420, 450); wear(s, th, cx, cy, sep, cy - EH / 2); }   /* asleep: no hat */
     if (idle) {
-        play(s, th, fm, yawning, sleepy, bedtime, left, cx, cy, c);
-        if (s->now < fun.greet_until || s->now < fun.end_until || yawning || fun.treat_held) moving = 1;
-        /* play: the whole screen follows a finger and is tickled; above the eyes hello and the game; the nose boops; the
+        play(s, th, fm, sleepy, bedtime, left, cx, cy, c);
+        if (s->now < fun.greet_until || s->now < fun.end_until || fun.treat_held) moving = 1;
+        /* play: the whole screen follows a finger and is tickled; above the eyes hello and the game; the
          * eyes wink; the treat goes in the mouth */
         hit_drag(s, 0, U(40), w, h, A_FUN, 0);
         hit(s, cx - 0.25f * w, U(40), cx + 0.25f * w, cy - EH / 2, A_FUN, 1);
-        hit(s, cx - 0.07f * w, cy + 0.06f * h, cx + 0.07f * w, cy + EH / 2 + 0.05f * h, A_FUN, 3);
         hit_drag(s, cx - sep - EW / 2, cy - EH / 2, cx - sep + EW / 2, cy + EH / 2, A_POKE, 0);
         hit_drag(s, cx + sep - EW / 2, cy - EH / 2, cx + sep + EW / 2, cy + EH / 2, A_POKE, 1);
         if (fun.treat_held || (s->now >= fun.treat_back && !bedtime)) {   /* (bedtime: no treat out) */
@@ -1325,7 +1679,7 @@ static int eyes(struct scene *s, int m, float dt)
             hit_free(s, tx - 0.08f * h, ty - 0.09f * h, tx + 0.08f * h, ty + 0.09f * h, A_FUN, 2);
         }
     } else hit(s, cx - sep - EW, cy - EH, cx + sep + EW, cy + EH, A_POKE, 0);
-    fun.ambient = deco && th != T_NONE && !sleepy;
+    fun.ambient = (deco && th != T_NONE && !sleepy) || sleepy;   /* asleep: the breath, at the decorations' pace */
     return moving;
 }
 
@@ -1443,6 +1797,7 @@ int face_view(struct scene *s, float dt)
     if (!used && s->music && (s->title[0] || s->mstate)) miniplayer(s), used = 1;
     if (used) text(s, ID_FACE + 20, clk, U(33), 0, s->w, s->w - U(28), U(14), 2, DIM, 255);
     else text(s, ID_FACE + 20, clk, U(47), 0, s->w, s->w / 2.0f, 0.83f * s->h, 1, DIM, 255);
+    princess_draw(s);                                          /* in front of the clock and the rest, walking past */
     if (s->face.poke_at && s->now - s->face.poke_at < POKE_MS + 400) moving = 1;
     return moving;
 }
@@ -1454,16 +1809,11 @@ int face_act(struct scene *s, int a, int arg, int ev)
     if (a == A_FUN) {
         struct tm tm; face_tm(&tm); int night = sleepy_hour(&tm);
         float px = (float)s->x, py = (float)s->y;
-        if (arg == 1 || arg == 3) {                         /* above the eyes: hello and the catch game; the nose: boop */
+        if (arg == 1) {                                     /* above the eyes: hello and the catch game */
             if (ev != EV_TAP && ev != EV_LONG) return 0;
             if (game_on(s) && catch_at(s, px, py)) {}
-            else if (arg == 1) {
-                if (game_on(s)) tapped(s);
-                else { mood(s, F_SURPRISE, 1000); fun.greet_until = s->now + 2500; game_start(s); }
-            } else {
-                fun.boops++; fun.nose_until = s->now + 2200;
-                if (fun.boops % 3) mood(s, F_CROSS, 1300); else mood(s, F_SNEEZE, 1800);
-            }
+            else if (game_on(s)) tapped(s);
+            else { mood(s, F_SURPRISE, 1000); fun.greet_until = s->now + 2500; game_start(s); }
         } else if (arg == 2) {                              /* the treat: to the mouth, eaten; let go elsewhere, back */
             if (ev == EV_DRAG) {
                 if (s->dragging) { fun.treat_held = 1; fun.tx = px; fun.ty = py; fun.follow = 1; fun.fx = px; fun.fy = py; }
@@ -1477,7 +1827,12 @@ int face_act(struct scene *s, int a, int arg, int ev)
             if (s->dragging) rub(s, px, py);
         } else if (ev == EV_DROP) {
             if (fun.follow) fun.follow = 0;
-            else if (!(game_on(s) && catch_at(s, px, py))) { tapped(s); if (night && fun.mood == F_SMILE) mood(s, F_WAKE, 2500); }
+            else if (!(game_on(s) && catch_at(s, px, py))) {
+                if (fabsf(px - s->w / 2.0f) < 0.10f * s->w && py > 0.66f * s->h && py < 0.80f * s->h) { princess_send(s); if (!dizzy_more(s)) mood(s, F_SMILE, 2000); }   /* tap the mouth: send a princess across */
+                else { tapped(s); if (night && fun.mood == F_SMILE) mood(s, F_WAKE, 2500); }
+            }
+        } else if (ev == EV_TAP) {                              /* a plain tap on the mouth: a princess too */
+            if (!(game_on(s) && catch_at(s, px, py)) && fabsf(px - s->w / 2.0f) < 0.10f * s->w && py > 0.66f * s->h && py < 0.80f * s->h) { princess_send(s); if (!dizzy_more(s)) mood(s, F_SMILE, 2000); }
         } else return 0;
         scene_active(s, "the face played with");
         return 1;
