@@ -3,6 +3,7 @@
  *   f                  advance to now and write a frame (W*H*4 bytes)
  *   d|m|u X Y          a finger down, moved, up
  *   at Y M D H MI      the wall clock pinned (the themes go by it); "at 0" lets it run
+ *   ft WHAT            face.c's test hooks: hungry, full, bored, away, fav, plays N, door|visit [K [K2 [GAIT]]]
  *   anything else      to the scene as hassmic would send it, e.g. "p+ active-start 0", "p- active-start"
  */
 #define main uishot_main
@@ -10,6 +11,26 @@
 #undef main
 #include <sys/time.h>
 
+/* the miniplayer's buttons, answered as Music Assistant would (queued: the answer comes after the tap, not inside it) */
+long long music_pos(const struct scene *s);              /* (src/ui/ui.h: not in uishot.c's headers) */
+static char reply_q[4][160]; static int nreply;
+static int song;
+static void live_send(const char *l)
+{
+    static const char *songs[][2] = { { "Paranoid Android", "Radiohead" }, { "Let It Go", "Idina Menzel" }, { "Teardrop", "Massive Attack" },
+                                      { "How Far I'll Go", "Auli'i Cravalho" }, { "Jóga", "Björk" } };
+    int n = (int)(sizeof songs / sizeof songs[0]);
+    if (nreply > 2) return;
+    if (!strcmp(l, "cmd play")) snprintf(reply_q[nreply++], 160, "mp 1 %lld 240000 1000", music_pos(sc));
+    else if (!strcmp(l, "cmd pause")) snprintf(reply_q[nreply++], 160, "mp 2 %lld 240000 1000", music_pos(sc));
+    else if (!strcmp(l, "cmd next") || !strcmp(l, "cmd previous")) {
+        song = (song + (l[4] == 'n' ? 1 : n - 1)) % n;
+        snprintf(reply_q[nreply++], 160, "mt %s\t%s\t", songs[song][0], songs[song][1]);
+        snprintf(reply_q[nreply++], 160, "mp 1 0 240000 1000");
+    }
+}
+
+void face_test(struct scene *s, const char *l);   /* src/ui/face.c, built with -DFACE_TEST */
 static long long wall_ms(void) { struct timeval tv; gettimeofday(&tv, NULL); return tv.tv_sec * 1000LL + tv.tv_usec / 1000; }
 
 int main(int argc, char **argv)
@@ -19,7 +40,7 @@ int main(int argc, char **argv)
     if (FT_Init_FreeType(&ft) || FT_New_Face(ft, p0, 0, &face[0]) || FT_New_Face(ft, p1, 0, &face[1])) {
         fprintf(stderr, "facelive: no fonts in %s\n", fd); return 1;
     }
-    out = "/tmp";
+    out = "/tmp"; on_send = live_send;
     fb = calloc((size_t)W * H, 4);
     sc = scene_new(W, H, BAND, &plat, NULL, now);
     scene_top(sc, UI_HOME_PKG, now);
@@ -42,7 +63,10 @@ int main(int argc, char **argv)
         else if (sscanf(l, "u %d %d", &x, &y) == 2) scene_touch(sc, TOUCH_UP, x, y, now);
         else if (sscanf(l, "at %d %d %d %d %d", &Y, &M, &D, &h, &mi) == 5) at(Y, M, D, h, mi);
         else if (!strcmp(l, "at 0")) face_time_override = 0;
+        else if (!strncmp(l, "ft ", 3)) face_test(sc, l + 3);
         else if (l[0]) line("%s", l);
+        for (int i = 0; i < nreply; i++) line("%s", reply_q[i]);
+        nreply = 0;
         frame();
     }
     return 0;

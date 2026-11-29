@@ -1761,7 +1761,8 @@ No model `#ifdef`s in shared code: new differences become a board field, a `devi
   app; an app launched leaves the last frame up (`leaving_until`, the app's picture under the drawer) until it is in
   front, polled every 150 ms meanwhile (`scene_waiting`); frames only while something moves),
   `widgets.c` (icons drawn from shapes, buttons, sliders, keyboard, action sheet, toast), `face.c` (the face for the
-  core's patterns, mouth on the reply's level, clock with HA's tz, bottom line), `drawer.c` (pulled from the top over
+  core's patterns, mouth on the reply's level, clock with HA's tz, bottom line; its parts in `face_draw.c`,
+  `face_persona.c`, `face_princess.c`, `face_scenes.c`, shared through `face_int.h`), `drawer.c` (pulled from the top over
   anything: over an app a SurfaceControl.screenshot under it and hassmic's home activity brought up, closed with
   nothing chosen it relaunches that app; Home, Face, Music, DND, Screen off, what plays, volume; no apps), `music.c` (rail: Playing from Sendspin's metadata/artwork/controller, Queue, Library with
   drill-down, Search with the keyboard, Speakers with groups and volumes; lists by "ml" requests, pages of 60).  The

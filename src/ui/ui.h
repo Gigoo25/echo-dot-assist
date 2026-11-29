@@ -4,6 +4,7 @@
  *              with flings, the edges), frames, the messages from hassmic
  *   widgets.c  icons drawn as shapes, buttons, sliders, list rows and tiles, the keyboard, the action sheet
  *   face.c     the face (what the satellite does) and its bottom line (a timer, a call, the music)
+ *   face_*.c   its parts (face_int.h): the shapes, its personality, the princesses, the feasts' pictures and treats
  *   drawer.c   the drawer pulled down from the top edge over anything: home, the face, music, Do not disturb, screen
  *              off, what plays, the volume
  *   music.c    Music Assistant: now playing, the queue, the library, search, the speakers and their groups

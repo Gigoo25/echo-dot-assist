@@ -329,7 +329,7 @@ build/plugins/plugprobe: src/tools/plugprobe.c
 
 # The screen UI (src/ui/, scene.h): a JNI library for app_process, against the NDK's libandroid (ANativeWindow) and
 # libjnigraphics (AndroidBitmap); nothing of the firmware's.  The scene alone is make unit's ui_test on the PC.
-UI_SCENE := src/ui/scene.c src/ui/widgets.c src/ui/face.c src/ui/drawer.c src/ui/music.c src/ui/words.c src/ui/lang.c src/ui/gfx.c
+UI_SCENE := src/ui/scene.c src/ui/widgets.c src/ui/face.c src/ui/face_draw.c src/ui/face_persona.c src/ui/face_princess.c src/ui/face_scenes.c src/ui/drawer.c src/ui/music.c src/ui/words.c src/ui/lang.c src/ui/gfx.c
 UI := src/ui/android.c src/ui/touch.c $(UI_SCENE)
 # the Echo Dot 5's ledcontroller loads it (device.mk LEDSHIM, src/ledshim/ledshim.c says why)
 $(OUT)/libhmled.so: src/ledshim/ledshim.c build/.build-id
@@ -829,7 +829,7 @@ build/uishot: tools/uishot.c $(UI_SCENE) src/ui/scene.h src/ui/ui.h src/ui/gfx.h
 # the face live in a browser: same scene as uishot, driven by stdin; tools/facelive.py serves it on 127.0.0.1:8765
 build/facelive: tools/facelive.c tools/uishot.c $(UI_SCENE) src/ui/scene.h src/ui/ui.h src/ui/gfx.h
 	@mkdir -p build
-	cc -O2 -Wall -Wextra $$(pkg-config --cflags freetype2) tools/facelive.c $(UI_SCENE) -o $@ $$(pkg-config --libs freetype2) -lz -lm
+	cc -O2 -Wall -Wextra -DFACE_TEST $$(pkg-config --cflags freetype2) tools/facelive.c $(UI_SCENE) -o $@ $$(pkg-config --libs freetype2) -lz -lm
 unit-json:
 	@mkdir -p build
 	cc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all tests/unit/json_test.c src/hassmic/json.c -o build/json_test && build/json_test

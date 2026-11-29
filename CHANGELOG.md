@@ -4,13 +4,22 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-11-29 — The Echo Show's face: princesses, sleep and play
 
-- **Princesses walk across the face when a child taps its mouth**, and only then: thirteen of them, drawn as little
-  dolls with gowns, sleeves, hair and faces of their own, each with her own walk and something beside her (a horse,
-  a snowman, a flying carpet, bluebirds, petals, bubbles...). The face watches her go with an "ooooh".
-- **At night the face is sound asleep**: eyes shut, breathing slowly, snoring with z's drifting up. A tap still
-  wakes it for a moment.
+- **Princesses come out of a magic door**: every hour or two by day a small sparkly door appears at the foot of the
+  screen; tapped, it opens and one of thirteen princesses (sometimes two, Anna and Elsa often together) steps out,
+  skipping, tiptoeing, twirling or dancing, stops to do her own thing (Elsa's snow, Ariel's leap, Rapunzel's
+  lanterns, Merida's arrow...), waves to the face, which waves back, sometimes blows it a kiss, and walks off.
+- **The face is a little pet now**: four hearts at the top left are its tummy. Hungry, a treat pops up and it eyes it
+  and licks its lips; tap the hearts for a snack; full, it turns its head away, and the last bite brings a burp. Its
+  favourite treat twinkles. The treat is no longer always on the screen.
+- **More moods of its own**: bored when nobody is about (yawns, looks around, whistles, nods off), a hello for whoever
+  comes back, a stretch in the morning and heavy eyes in the evening, bright-eyed mornings and a lull after lunch, a
+  nod when Alexa finishes, a "hmm" on a long think, perking up when music starts, the eyes bopping to music. A gentle
+  tap makes it content, jabs make it cross for a moment.
+- **At night the face is sound asleep**: eyes shut, breathing slowly, snoring with z's drifting up. Woken by a tap or
+  a question it stays drowsy, eyes heavy, until morning.
 - **Dizzy lasts as long as the tapping does** instead of stopping after a moment.
-- **The Advent wreath and the day's picture are smaller**, leaving the face more room.
+- **No words on the face**: no "whoa", "hee hee", greetings or countdown; the catch game counts in stars.
+- **The holiday pictures are smaller and calmer**: half the size, no falling snow in Advent and at Christmas.
 
 ## 2026-11-29 — Latin American Spanish across Spanish-speaking America
 

@@ -45,13 +45,15 @@ PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Echo Show face, 
 <canvas id=c width=960 height=470></canvas>
 <p>Use the mouse as a finger. <b>Tap an eye</b>: wink. <b>Hold an eye</b>: heart eyes. <b>Rub back and forth</b> over the face: tickles.
 <b>Tap the nose</b> (between and below the eyes): boop, cross-eyed; every third boop it sneezes. <b>Tap above the eyes</b>: hello, then a
-20-second catch game (tap what falls). <b>Drag the treat</b> (bottom left) to the mouth: it eats it. <b>Drag</b> anywhere: the eyes follow.
-<b>Tap the mouth</b>: a princess walks by (only then). <b>Tap 4 times fast</b>: giggles; <b>9 times</b>: dizzy, for as long as you keep tapping. At night it sleeps and snores; a tap wakes it for a moment.</p>
+20-second catch game (tap what falls). <b>Drag the treat</b> (when out) to the mouth: it eats it. <b>Drag</b> anywhere: the eyes follow.
+A <b>magic door</b> shows up at the foot of the screen every hour or two by day: <b>tap it</b> and a princess (sometimes two) steps out, does her own little move, waves to the face (some blow it a kiss) and walks off. <b>A gentle tap</b>: content; <b>three jabs</b>: startled, then cross; <b>4 taps</b>: giggles; <b>9 times</b>: dizzy, for as long as you keep tapping. At night it sleeps and snores; tapped awake (or asked something) it stays drowsy, eyes heavy. <b>Feed it</b>: the hearts top left are its tummy. Hungry, a treat pops up (it eyes it and licks its lips); any time, <b>tap the hearts</b> for a snack; full, it turns away, and the
+last one before full brings a burp. Its favourite treat twinkles. Left alone it gets bored (yawns, looks around, whistles, dozes);
+back after a while it perks up, happier the more it was played with today. Mornings it stretches; evenings it gets sleepy. Alexa
+done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes bop to it; the miniplayer's play/pause works.</p>
 <div class=row><b>Day</b>
  <button data-c="at 0">Today</button>
  <button data-c="at 2026 9 15 14 0">Ordinary day</button>
  <button data-c="at 2026 9 15 22 0">Night (asleep)</button>
- <button data-c="at 2026 9 15 14 0|d 480 329|u 480 329">Princesses (tap mouth)</button>
  <button data-c="at 2027 1 1 12 0">New Year</button>
  <button data-c="at 2027 1 6 12 0">Epiphany</button>
  <button data-c="at 2027 2 14 12 0">Valentine's</button>
@@ -74,12 +76,62 @@ PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Echo Show face, 
  <button data-c="at 2026 12 25 22 0">Christmas night</button>
 </div>
 <div class=row><b>Alexa</b>
- <button data-c="p+ active-start 0|lv 60">Listening</button>
- <button data-c="p- active-start|p+ active-thinking 0">Thinking</button>
- <button data-c="p- active-thinking|p+ active-talking 0|lv 70">Talking</button>
- <button data-c="p- active-start|p- active-thinking|p- active-talking|p+ active-end 0|lv 0">Done</button>
+ <button data-c="p- active-start|p- active-thinking|p- active-talking|p- active-end|p+ active-start 0|lv 60">Listening</button>
+ <button data-c="p- active-start|p- active-thinking|p- active-talking|p- active-end|p+ active-thinking 0">Thinking</button>
+ <button data-c="p- active-start|p- active-thinking|p- active-talking|p- active-end|p+ active-talking 0|lv 70">Talking</button>
+ <button data-c="p- active-start|p- active-thinking|p- active-talking|p- active-end|p+ active-end 0|lv 0">Done</button>
  <button data-c="mute 1">Mic off</button><button data-c="mute 0">Mic on</button>
  <button data-c="dnd 1">Do not disturb</button><button data-c="dnd 0">DND off</button>
+</div>
+<div class=row><b>Music</b>
+ <button data-c="mc 45 0 play,pause,next,previous all 0|mt Let It Go&#9;Idina Menzel&#9;Frozen|mp 1 0 225000 1000">Play a song</button>
+ <button data-c="mp 2 60000 225000 1000">Pause</button>
+ <button data-c="mp 1 60000 225000 1000">Resume</button>
+ <button data-c="mx">Stop (gone)</button>
+</div>
+<div class=row><b>Princesses</b>
+ <button data-c="at 2026 9 15 14 0|ft door">Magic door (then tap it)</button>
+ <button data-c="at 2026 9 15 14 0|ft visit">Surprise me</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 0 -1">Elsa</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 1 -1">Cinderella</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 2 -1">Ariel</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 3 -1">Belle</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 4 -1">Rapunzel</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 5 -1">Aurora</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 6 -1">Tiana</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 7 -1">Moana</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 8 -1">Merida</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 9 -1">Anna</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 10 -1">Mulan</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 11 -1">Jasmine</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 12 -1">Snow White</button>
+</div>
+<div class=row><b>Visits</b>
+ <button data-c="at 2026 9 15 14 0|ft visit 0 9">Elsa &amp; Anna</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 12 3">Snow White &amp; Belle</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 4 -1 1">Skipping</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 1 -1 2">Tiptoe</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 5 -1 3">Twirling</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 2 -1 4">Dancing</button>
+</div>
+<div class=row><b>Time of day</b>
+ <button data-c="at 2026 9 15 8 0">Morning (bright-eyed)</button>
+ <button data-c="at 2026 9 15 14 30">After lunch (lull)</button>
+</div>
+<div class=row><b>Tummy</b>
+ <button data-c="at 2026 9 15 14 0|ft hungry">Hungry</button>
+ <button data-c="at 2026 9 15 14 0|ft full">Full</button>
+ <button data-c="ft fav">Make this treat its favourite</button>
+</div>
+<div class=row><b>Moods</b>
+ <button data-c="at 2026 9 15 14 0|ft bored">Bored (nobody about)</button>
+ <button data-c="ft away">Been away (tap for a hello)</button>
+ <button data-c="ft plays 9|ft away">Played lots, been away</button>
+ <button data-c="at 2026 9 15 22 0|at 2026 9 16 7 0">Good morning</button>
+ <button data-c="at 2026 9 15 19 50">Evening (sleepy)</button>
+</div>
+<div class=row><b>Reset</b>
+ <button data-c="p- active-start|p- active-thinking|p- active-talking|p- active-end|lv 0|mute 0|dnd 0|mx|at 0">Back to normal (now, no music, mic on)</button>
 </div>
 <script>
 const c=document.getElementById('c'),g=c.getContext('2d'),img=g.createImageData(960,470);

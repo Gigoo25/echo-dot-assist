@@ -146,7 +146,8 @@ static void answer(const char *l)
     line("E %d", req);
 }
 
-static void t_send(void *ctx, const char *l) { (void)ctx; if (getenv("UISHOT_LOG")) fprintf(stderr, "> %s\n", l); if (!strncmp(l, "ml ", 3)) answer(l); }
+static void (*on_send)(const char *l);                                  /* tools/facelive.c: Music Assistant's answers */
+static void t_send(void *ctx, const char *l) { (void)ctx; if (getenv("UISHOT_LOG")) fprintf(stderr, "> %s\n", l); if (!strncmp(l, "ml ", 3)) answer(l); if (on_send) on_send(l); }
 
 static struct ui_app apps_[6];
 static void t_apps(void *ctx)
