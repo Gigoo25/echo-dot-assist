@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <zlib.h>
 
 static int W = 960, H = 470, BAND = 10;
@@ -22,6 +23,12 @@ static FT_Library ft; static FT_Face face[2];
 static long long now = 1000000;
 static struct scene *sc;
 static const char *out;
+extern time_t face_time_override;   /* src/ui/face.c: the themes go by the date and the hour */
+static void at(int y, int mo, int d, int hh, int mi)
+{
+    struct tm tm = { .tm_year = y - 1900, .tm_mon = mo - 1, .tm_mday = d, .tm_hour = hh, .tm_min = mi, .tm_isdst = -1 };
+    face_time_override = mktime(&tm);
+}
 
 /* ---------------------------------------------------------------- text, as android.c's p_text lays it out */
 
@@ -292,7 +299,50 @@ int main(int argc, char **argv)
     sc = scene_new(W, H, BAND, &plat, NULL, now);
     scene_top(sc, UI_HOME_PKG, now);
     line("name Echo Show 5 fdd111"); line("home -"); line("web http://192.168.1.40:28931"); line("ev 40");
-    run(500); png("face");
+    at(2026, 9, 15, 14, 0); run(500); png("face");
+    /* the themes (face.c theme(), story(), sleepy_hour()): each a day and an hour */
+    static const struct { int y, mo, d, hh; const char *name; } days[] = {
+        { 2026, 9, 15, 22, "theme_sleepy" }, { 2027, 1, 1, 12, "theme_newyear" }, { 2027, 1, 6, 12, "theme_epiphany" },
+        { 2027, 2, 14, 12, "theme_valentine" }, { 2027, 3, 17, 12, "theme_patrick" }, { 2027, 3, 21, 12, "theme_palm" },
+        { 2027, 3, 28, 9, "theme_easter" }, { 2027, 5, 16, 12, "theme_pentecost" }, { 2027, 7, 4, 12, "theme_july4" },
+        { 2026, 10, 31, 12, "theme_halloween" }, { 2026, 11, 26, 12, "theme_thanksgiving" },
+        { 2026, 11, 29, 14, "advent1_angel" }, { 2026, 12, 10, 14, "advent2_road" }, { 2026, 12, 16, 14, "advent3_town" },
+        { 2026, 12, 20, 14, "advent4_shepherds" }, { 2026, 12, 24, 14, "advent5_star" },
+        { 2026, 12, 24, 22, "christmas_eve_sleepy" },
+        { 2026, 12, 25, 10, "christmas_nativity" }, { 2026, 12, 25, 22, "christmas_sleepy" },
+    };
+    for (size_t i = 0; i < sizeof days / sizeof days[0]; i++) { at(days[i].y, days[i].mo, days[i].d, days[i].hh, 0); run(1500); png(days[i].name); }
+    /* play (face.c A_FUN, A_POKE): a child's fingers, on Thanksgiving */
+    int ex = W / 2 - (int)(0.165f * W), ey = (int)(0.43f * H), ex2 = W / 2 + (int)(0.165f * W), nose = (int)(0.6f * H);
+    at(2026, 11, 26, 12, 0); run(3000);
+    line("p+ active-start 0"); run(400); png("play_listening"); line("p- active-start"); run(1500);
+    tap(ex, ey); run(120); png("play_wink");
+    run(3000); longpress(ex2, ey); run(400); png("play_hearts");
+    run(3000); for (int i = 0; i < 4; i++) { tap(150, 330); run(150); } run(600); png("play_giggle");
+    run(4000); for (int i = 0; i < 9; i++) { tap(150, 330); run(150); } run(500); png("play_dizzy");
+    run(4000); tap(W / 2, nose); run(300); png("play_boop");
+    run(2500); tap(W / 2, nose); run(1600); tap(W / 2, nose); run(850); png("play_sneeze");
+    run(3000);
+    scene_touch(sc, TOUCH_DOWN, 300, 280, now);                 /* back and forth: tickled */
+    for (int r = 0; r < 6; r++) for (int x = 0; x <= 200; x += 25) { now += 16; scene_touch(sc, TOUCH_MOVE, r % 2 ? 500 - x : 300 + x, 280, now); frame(); }
+    run(200); png("play_tickle"); now += 16; scene_touch(sc, TOUCH_UP, 300, 280, now); run(2500);
+    scene_touch(sc, TOUCH_DOWN, 200, 330, now);                 /* a finger dragged: the eyes follow it */
+    for (int x = 200; x <= 860; x += 30) { now += 16; scene_touch(sc, TOUCH_MOVE, x, 330 - (x - 200) / 4, now); frame(); }
+    run(300); png("play_follow"); now += 16; scene_touch(sc, TOUCH_UP, 860, 165, now); run(800);
+    int tx = (int)(0.64f * W), ty = (int)(0.87f * H), my = (int)(0.7f * H);  /* the treat, carried to the mouth */
+    scene_touch(sc, TOUCH_DOWN, tx, ty, now);
+    for (int i = 1; i <= 20; i++) { now += 16; scene_touch(sc, TOUCH_MOVE, tx + (W / 2 - tx) * i / 20, ty + (my - ty) * i / 20, now); frame(); }
+    run(200); png("play_feed"); now += 16; scene_touch(sc, TOUCH_UP, W / 2, my, now); run(500); png("play_munch"); run(4500);
+    png("play_next_treat");
+    /* the voice states keep the theme: Christmas Eve listening, thinking, talking */
+    at(2026, 12, 24, 14, 0); run(1500);
+    line("p+ active-start 0"); run(500); png("deco_listening"); line("p- active-start");
+    line("p+ active-thinking 0"); run(600); png("deco_thinking"); line("p- active-thinking");
+    line("p+ active-talking 0"); line("lv 70"); run(500); png("deco_talking"); line("p- active-talking"); line("lv 0"); run(1500);
+    at(2026, 11, 26, 12, 0); run(1500);
+    tap(W / 2, 70); run(2500); png("play_game"); run(20500); png("play_game_end"); run(4000);
+    at(2026, 9, 15, 22, 0); run(2000); tap(150, 330); run(200); png("play_sleepy_woken");
+    at(2026, 9, 15, 14, 0); run(3000);
     /* the screen saver (ck): the clock once a minute (here) passed with nothing happening; mic off (a minute again:
      * the change counts); 12-hour; a request brings the face */
     line("ck 1 1"); run(61000); png("clock");

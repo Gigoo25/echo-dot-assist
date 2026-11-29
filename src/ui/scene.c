@@ -214,6 +214,18 @@ void hit_drag(struct scene *s, float x0, float y0, float x1, float y1, int act, 
     if (s->nhits && s->hits[s->nhits - 1].act == act && s->hits[s->nhits - 1].arg == arg) s->hits[s->nhits - 1].flags = HIT_DRAG;
 }
 
+void hit_free(struct scene *s, float x0, float y0, float x1, float y1, int act, int arg)   /* a thing to pick up and carry */
+{
+    hit(s, x0, y0, x1, y1, act, arg);
+    if (s->nhits && s->hits[s->nhits - 1].act == act && s->hits[s->nhits - 1].arg == arg) s->hits[s->nhits - 1].flags = HIT_DRAG | HIT_FREE;
+}
+static int free_drag(struct scene *s)                   /* what the finger is on goes any way it goes */
+{
+    for (int i = 0; i < s->nhits; i++)
+        if (s->hits[i].act == s->pact && s->hits[i].arg == s->parg && s->hits[i].key == s->pkey) return s->hits[i].flags & HIT_FREE;
+    return 0;
+}
+
 int pressed(struct scene *s, int act, int arg)
 {
     return s->pressed && s->pact == act && s->parg == arg;
@@ -612,7 +624,7 @@ void scene_touch(struct scene *s, int ev, int x, int y, long long now)
         if (s->slide) {
             if (!moved) return;
             s->slide = 0;
-            if (abs(dx) >= abs(dy)) { s->dragging = 1; s->sc = NULL; act(s, s->pact, s->parg, EV_DRAG); return; }
+            if (abs(dx) >= abs(dy) || free_drag(s)) { s->dragging = 1; s->sc = NULL; act(s, s->pact, s->parg, EV_DRAG); return; }
             s->pressed = 0;                                     /* across: as any other touch, below */
         }
         if (s->edge == 1 && !s->dragging && !s->sc_drag) {     /* the top edge: the drawer comes with the finger */

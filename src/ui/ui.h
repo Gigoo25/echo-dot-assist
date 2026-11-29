@@ -56,7 +56,7 @@
 /* actions (hits): who handles one goes by its range */
 enum {
     A_NONE,
-    A_POKE = 1, A_PLAYPAUSE, A_TOMUSIC, A_ANSWER, A_HANGUP, A_TIMERSTOP, A_WAKE,               /* face.c */
+    A_POKE = 1, A_PLAYPAUSE, A_TOMUSIC, A_ANSWER, A_HANGUP, A_TIMERSTOP, A_WAKE, A_FUN,        /* face.c */
     A_DR_SHADE = 100, A_DR_HOME, A_DR_MUSIC, A_DR_DND, A_DR_SLEEP, A_DR_VOL, A_DR_PLAY, A_DR_NOW, A_DR_FACE,  /* drawer.c */
     A_M_TAB = 200, A_M_HOME, A_M_PLAY, A_M_PREV, A_M_NEXT, A_M_SHUFFLE, A_M_REPEAT, A_M_SEEK, A_M_VOL,  /* music.c */
     A_M_CAT, A_M_ITEM, A_M_BACK, A_M_DPLAY, A_M_DSHUF, A_M_DADD, A_M_DRADIO, A_M_QITEM, A_M_QDEL, A_M_QCLEAR,
@@ -65,6 +65,7 @@ enum {
 };
 enum { EV_TAP, EV_LONG, EV_DRAG, EV_DROP };              /* what a hit gets: a tap, a long press, a drag's moves, its end */
 #define HIT_DRAG 1                                        /* a slider: it gets the finger's moves, never a scroller */
+#define HIT_FREE 2                                        /* with HIT_DRAG: dragged any way, not only along */
 
 enum { V_FACE, V_MUSIC };
 
@@ -224,6 +225,7 @@ void app_icon(struct scene *s, int id, const struct ui_icon *ic, float x, float 
 const char *home_app(const struct scene *s);                   /* the app the Echo comes back to; "" the face */
 void hit(struct scene *s, float x0, float y0, float x1, float y1, int act, int arg);
 void hit_drag(struct scene *s, float x0, float y0, float x1, float y1, int act, int arg);
+void hit_free(struct scene *s, float x0, float y0, float x1, float y1, int act, int arg);
 void hit_key(struct scene *s, float x0, float y0, float x1, float y1, int act, int arg, unsigned key);   /* a row: arg its place, key its item */
 unsigned ui_hash(const char *k);
 int  pressed(struct scene *s, int act, int arg);
