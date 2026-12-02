@@ -74,7 +74,8 @@ def main(android=False):
     with open(os.path.join(dev, "runas"), "w") as f:
         f.write('#!/bin/sh\ncase "$1" in system) export FAKE_WIFI_UID=1000;; *) export FAKE_WIFI_UID=$1;; esac\nshift 2; exec "$@"\n')
     os.chmod(os.path.join(dev, "runas"), 0o755)
-    root = lambda: subprocess.Popen(["sh", f"{dev}/wifi.sh", "take", state, out], env=renv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    root = lambda **env: subprocess.Popen(["sh", f"{dev}/wifi.sh", "take", state, out], env=dict(renv, **env), stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, text=True)
     rootlog = []
     def root_run():
         p = root(); o, _ = p.communicate(timeout=60); rootlog.append(o); return o
@@ -117,6 +118,21 @@ def main(android=False):
         check(len(nets) == 6 and [n["signal"] for n in w["scan"]["networks"]] == sorted((n["signal"] for n in w["scan"]["networks"]), reverse=True),
               "the hidden one left out, strongest first")
         check(b.state()["wifi"] == {"ssid": "HomeNet", "ip": "192.168.1.20", "fixed": False, "ap": None, "moves": []}, "the page's state: the network now")
+        # the Dot 5's wpa_supplicant prints a country_code column before the SSID (issue #252): the same names
+        wd = W(); wd["country"] = "US"; json.dump(wd, open(world, "w"))
+        sid2 = json.loads(b.call("POST", "/api/wifi/scan")[2]).get("id"); root_run()
+        w2 = json.loads(b.call("GET", "/api/wifi")[2])
+        check(w2["scan"]["id"] == sid2 and w2["scan"]["networks"] == w["scan"]["networks"],
+              f"a country column (Dot 5): the same networks, the SSID the last field ({[n['ssid'] for n in w2['scan']['networks']]})")
+        wd = W(); wd.pop("country"); json.dump(wd, open(world, "w"))
+        if android:     # wifi.sh's ssid_hex undoes wifictl.dex's escapes in WifiInfo's name: the record's bytes (issue #252)
+            src = open(f"{dev}/wifi.sh").read()
+            fns = re.search(r"^field\(\).*$", src, re.M).group(0) + "\n" + re.search(r"^ssid_hex\(\) \{.*?^\}$", src, re.M | re.S).group(0)
+            sys.path.insert(0, os.path.join(ROOT, "tests")); from fake_wifi_tools import dex_esc
+            names = [KITCHEN.encode(), EXOTIC, b"a\\tb", b"x\\", b"\\\\n\r", b"", "Ünï".encode()]
+            got = [subprocess.run(["sh", "-c", 'android() { :; }; A() { printf \'wpa_state=COMPLETED\\nssid="%s"\\n\' "$NAME"; }\n' + fns + "\nssid_hex"],
+                                  env=dict(renv, NAME=dex_esc(n)), capture_output=True, text=True).stdout for n in names]
+            check(got == [n.hex() for n in names], f"ssid_hex: wifictl's escapes undone, the name's own bytes ({got})")
 
         # ---- roaming (issue #234): root's record (scripts/device/roam.sh), the signal from /proc/net/wireless
         if not android:
@@ -172,12 +188,16 @@ def main(android=False):
         w = wifi()
         check(w["current"]["netmask"] == "255.255.255.0" and w["current"]["gateway"] == "192.168.1.1" and w["address"] == {"mode": "auto"}
               and w["address_result"] is None, f"what the page fills in: the mask and router the Echo has; DHCP now ({w['current']})")
-        def addr_run(spec, reach=None):
-            """ask, let root run; reach: a connection to write into /proc/net/tcp once root waits for one"""
+        def addr_run(spec, reach=None, reached=False):
+            """ask, let root run; reach: a connection to write into /proc/net/tcp once root waits for one.  reached: the
+            connection is meant to count, so root looks for it far longer than WIFI_REACH_SECS' 8 looks (0.8 s): the test
+            sees "waiting" only through hassmic's page, which under CI's load can answer later than that; root ends at the
+            first look that finds it.  Followed by the clock, not a count of polls: on CI (2026-11-28) root was still
+            "applying" after 200 of them (its stand-ins are programs of their own, slow to start under load)"""
             st, r = addr(spec)
             assert st == 200, r
-            p = root(); seen = []
-            for _ in range(200):
+            p = root(**({"WIFI_REACH_SECS": "600"} if reached else {})); seen = []; end = time.monotonic() + 120
+            while time.monotonic() < end:
                 time.sleep(0.05)
                 a = wifi()["address_result"]
                 if a and a["id"] == r["id"]: seen.append(a["state"])
@@ -187,7 +207,8 @@ def main(android=False):
             return r["id"], wifi(), seen, o
         on = lambda: W()["svc"] if not android else {}
         rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 9.9.9.9",
-                                   reach=[("192.168.1.20:28931", "192.168.1.77:50100", "06"), ("192.168.1.50:28931", "192.168.1.77:50102", "06")])
+                                   reach=[("192.168.1.20:28931", "192.168.1.77:50100", "06"), ("192.168.1.50:28931", "192.168.1.77:50102", "06")],
+                                   reached=True)
         a = w["address_result"]; wd = W()
         check(a == {"id": rid, "state": "ok", "ip": "192.168.1.50", "reason": ""} and "waiting" in seen,
               f"fixed: on it, waited until a connection reached it (the page's, in TIME_WAIT), kept ({seen[-3:]})")
@@ -261,7 +282,7 @@ def main(android=False):
         if android: check("ipconf" not in next(n for n in wd["networks"] if n["id"] == 0), "Android: the network's IP configuration DHCP again")
         else: check(wd["svc"] == {"dhcpcd-wlan0": "running", "dhcpcd-static": "stopped"} and wd["addrs"] == ["192.168.1.20"], "the Dots: dhcpcd-wlan0 again")
         # the fixed address before does not come back up either (the router stopped answering there): DHCP, the record gone
-        rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 -", reach=[("192.168.1.50:16700", "192.168.1.2:41010", "01")])
+        rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 -", reach=[("192.168.1.50:16700", "192.168.1.2:41010", "01")], reached=True)
         check(w["address_result"]["state"] == "ok", "fixed at 192.168.1.50 (reached on Wyoming's port)")
         with open(world) as f: wd = json.load(f)
         next(a for a in wd["air"] if a["hex"] == H("HomeNet"))["arp"] = False
@@ -275,7 +296,7 @@ def main(android=False):
         next(a for a in wd["air"] if a["hex"] == H("HomeNet"))["arp"] = True
         with open(world, "w") as f: json.dump(wd, f)
         # fixed again, for the switches below: a failed one comes back to it, one that works leaves it behind
-        rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 -", reach=[("192.168.1.50:26053", "192.168.1.2:41000", "01")])
+        rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 -", reach=[("192.168.1.50:26053", "192.168.1.2:41000", "01")], reached=True)
         check(w["address_result"]["state"] == "ok", "fixed again (Home Assistant's connection reached it)")
         st, r = addr("auto"); line = open(reqf).read()
         check(st == 200 and line == f"address {r['id']} auto\n", "the request for root: one line")
@@ -303,8 +324,8 @@ def main(android=False):
         check(stat.S_IMODE(os.stat(reqf).st_mode) == 0o600 and b"wrong password" not in open(log, "rb").read(), "the request 0600, the password in no log")
 
         # ---- wrong password: back, nothing saved
-        p = root(); seen = None
-        for _ in range(40):
+        p = root(); seen = None; end = time.monotonic() + 60       # by the clock: root's stand-ins start slowly under load
+        while time.monotonic() < end:
             time.sleep(0.15)
             w = json.loads(b.call("GET", "/api/wifi")[2])
             if w["result"] and w["result"]["state"] == "switching": seen = w; break
@@ -461,6 +482,12 @@ def main(android=False):
             on_air("[WPA2-PSK+SAE+PSK-SHA256-CCMP][ESS]")
             p = join("Only3", "whatever!")
             check(p.returncode == 1 and "WPA3" not in p.stdout and "password is probably wrong" in p.stdout, f"mixed, the wrong password: as before ({p.stdout.strip()!r})")
+            world_set(country="US")       # the Dot 5's country column (issue #252): the flags still found
+            p = join("Only3", "whatever!")
+            check(p.returncode == 1 and "WPA3" not in p.stdout and "password is probably wrong" in p.stdout, f"mixed, a country column: as before ({p.stdout.strip()!r})")
+            on_air("[WPA2-SAE-CCMP][ESS]"); world_set(country="US")
+            p = join("Only3", "whatever!")
+            check(p.returncode == 1 and "WPA3 only" in p.stdout, f"WPA3 only, a country column: says so ({p.stdout.strip()!r})")
             p = join("Elsewhere", "whatever!")
             check(p.returncode == 1 and "WPA3" not in p.stdout and "no network named" in p.stdout, f"a name not on the air: as before ({p.stdout.strip()!r})")
     finally:

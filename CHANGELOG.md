@@ -2,6 +2,164 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-02 — Echo Input: no more Wi-Fi drop every half hour
+
+- **The Echo Input no longer loses Wi-Fi for about 13 seconds every half hour** (issue #251). Amazon's memory watchdog
+  (`perfrecoveryd`) allows Android's core process less memory than it uses on an Echo running hassmic, and with Alexa gone it
+  always found the Echo idle, so it restarted that process every ~32 minutes, and Android's Wi-Fi with it. hassmic now stops the
+  watchdog on the Echo Input and the Echo Shows (whose watchdog watches the same process, with more room), as it stops Amazon's
+  cloud daemons. Thanks to the user who tracked it down in the logs.
+  Its reboot when memory runs critically low after a week up goes with it; Android's own low-memory killer stays.
+
+## 2026-12-02 — A move to a stronger access point that fails no longer costs a minute off Wi-Fi
+
+- **When "Move to a stronger access point" tries an access point that does not answer, the Echo goes straight back to the one
+  it was on** (issue #282). Before, it let go after 5 s and its Wi-Fi client went on trying that access point and then every other
+  one of the network, 10 s each: an Echo 2 whose FRITZ!Repeater never answered it was off Wi-Fi for about a minute every
+  2.5 minutes, Home Assistant and music cut off each time. Now it is sent back at once, held to that access point; only if that
+  one does not take it within 10 s either is the search left to the Wi-Fi client.
+- **Each access point that refused is left alone on its own**, 10 minutes, then 20, 40, up to an hour. Before, there was one hold
+  for all, so a repeater's other band was tried next and the first one again five minutes later.
+- The log line about 802.11v now says what happened: the Echo asked its access point for a better one (it was read as the access
+  point asking).
+
+## 2026-12-02 — Time from the internet, and a warning when the Echo does not know the time
+
+- **New: Time from the internet** (System page, card **Time**, off by default; discussion #268). A Dot has no battery for its
+  clock: after a power cut it starts at 1970, and only Home Assistant set it, over ESPHome. Over Wyoming, or while Home Assistant
+  cannot reach the Echo, every certificate then looked "not yet valid": online updates, the plugin index, Download from Amazon,
+  `https://` media and Music Assistant over `https://` failed. Switched on, the Echo asks an NTP server (`pool.ntp.org`, or one you
+  name under **Time server**, such as your router; both go with the settings file and Compare & copy) whenever Home Assistant has not given it the time since it started. Home
+  Assistant's time always wins. NTP has no signature: docs/SECURITY.md says what that means.
+- **The settings page warns on every page when the Echo does not know the time**, two minutes after it started: what does not work
+  without it, and a link to the switch. The **Clock** row says who set the time.
+
+## 2026-12-01 — Echo Dot 5: a Wi-Fi network picked from the list is joined
+
+- **On the Echo Dot 5, switching Wi-Fi to a network picked from the settings page's list works** (issue #252). The Dot 5's
+  `wpa_supplicant` lists each network's country before its name, and that went in front of every name picked: the Echo looked for a
+  network called "US" followed by a tab and the name, found none, and went back after 30 s. The name is now read as the last column,
+  as the roaming already did; the guided setup's list of networks the Echo hears and its WPA3 check had the same fault on a Dot 5 and
+  read it the same way now. Typing the name by hand had always worked. The other models print no country column.
+- **On the Echo Shows and the Echo Input, a network whose name has a backslash or a tab in it can be picked from the list, and the
+  page shows the name of the network the Echo is on as it is.** Their Wi-Fi tool did not escape names as the Dots' does, so a
+  backslash was taken for an escape: the Echo looked for another name, and the page showed the current one wrong.
+
+## 2026-12-01 — This port goes on a Dot 5 that firebreak roots, from a layer; nothing to build
+
+- **Every release has a layer for the Echo Dot 5, `hassmic-cannoli-overlay.zip`.** `uv run firebreak unlock --device cannoli --overlay
+  hassmic-cannoli-overlay.zip` roots the Dot with nothing to build and this port on it: firebreak makes the rooted system image on the
+  computer from Amazon's stock one, with the edits the OS builder made, and bakes the layer in as the builder baked the port in — every
+  file of this release's `hassmic-cannoli.bundle` under `/system/hassmic`, `hassmic.rc` as `/init.hassmic.rc`, and the SELinux chain
+  `install-system.sh` applies on the Dot. Without `--overlay` the Dot is plain rooted stock. `scripts/overlay.py pack` makes a layer
+  from a bundle. Its `update.pub` is the key the bundle is signed with: the release key's public half in a released layer, an owner's
+  own `secrets/update.pub` in one packed from a bundle of theirs. A change to a Dot 5 rule file or to the mirror script publishes a
+  beta again (its content ID is the layer's now). The page for the Dot 5 (`devices/cannoli/README.md`) says all of it; the old route's build steps
+  are gone from it, and so is the note that the Dot could not build the image on its data partition: nothing is built on the Dot.
+- **cannoli-os-builder is retired.** Firebreak needs no bundle, so the repository that assembled them is not needed: the three files it
+  published for firebreak, the adb daemon, the policy tool and the UBI helper, moved to the TWRP tree (`twrp_device_amazon_cannoli`) with
+  their scripts, and are published from its releases beside the recovery. For a Dot 5 there are two repositories now: firebreak, and this
+  one for the layer.
+- **The Dot 5's rooted image is not built on the Dot.** Firebreak builds it in Python on the computer, and the Dot's own kernel reads
+  the changed files back in recovery before a byte is written. That route stopped on every Dot yesterday, on the size of the data
+  partition.
+- **The route has run on one Dot from end to end (2026-12-01), this port started from the new image and answering.** `stock` put
+  Amazon's 8349 back; `unlock` with this port's layer did the bootloader handshake, booted the published recovery, backed up,
+  patched the policy in recovery, built the image on the computer, had the Dot's kernel read every changed file of it back, wrote
+  it, and the Dot booted it with root adb. Three runs that day stopped first, on things only a Dot could show, all fixed in
+  firebreak: the image has to be padded to 4 KiB, this recovery's toybox wants `losetup -fs`, and the route had gone back into the
+  bootloader instead of waiting for the first boot. What has run on a Dot for longer is the port as the OS builder baked it in.
+
+## 2026-11-30 — A Dot 5 is rooted with nothing to build; this port cannot yet go on it that way
+
+- **The Echo Dot 5's install needs no builder and no 26 GB source tree.** `devices/cannoli/README.md` has two steps now: wire USB to
+  the test pads, and `uv run firebreak unlock --device cannoli` from a firebreak checkout. Firebreak downloads a recovery, an adb daemon, the
+  tools the Dot repacks its system image with and a volume helper, each checked against its hash, besides Amazon's pinned 8349 update; the Dot
+  builds its own rooted system image in TWRP, with the edits the OS builder made on a PC (they equal its files, checked without a Dot). The
+  `cannoli-upgrade` command is gone: a Dot on older firmware is upgraded inside the install, after one question, and the boot loader that
+  leaves the light ring dark is written in the same install, with a question of its own. Back to stock: `uv run firebreak stock --device cannoli`.
+- **This port does not go on a Dot rooted that way.** It only ever went on baked into the OS builder's bundle (`--port`), firebreak takes no
+  bundle for cannoli any more, and `scripts/install-system.sh` still refuses this device. The page says so up front and keeps the old route's
+  build steps folded away; two ways out are noted there, none chosen.
+- **None of the new route has run on a Dot.** What has is the old route, with a bundle built on a PC; the firmware upgrade and the light-ring
+  fix have each run only in their older, manual form. It needs the firebreak, cannoli-os-builder and twrp_device_amazon_cannoli checkouts
+  that come with this change.
+- **The Dot cannot build the rooted image on its own data partition.** Measured on a Dot: the data partition is 179 MiB, with
+  56 MiB free on one that is set up and carries this port; the repack needs about 415 MiB. `unlock` stops there on every Dot, before
+  anything one-way happens, until the image is made another way. Recovery mounts no data volume by itself (its mount table names links
+  that only Amazon's own init makes), so firebreak mounts it, as the stock firmware does.
+
+## 2026-11-30 — The Echo Dot 5 and the Echo 4 install without a USB serial; a factory Dot 5 upgrades without unpacking
+
+- **A factory Echo Dot 5 on older firmware is upgraded without unpacking the update by hand.** Firebreak's
+  `cannoli-upgrade` downloads Amazon's pinned 8349 update itself and takes the nine images out of it, where the page
+  had the reader unpack it with `payload_dump.py` first. Unpacking is still shown, for the one step that needs it:
+  the light-ring fix's four boot loader images.
+- **No USB serial to find, write down or type.** The install pages of the Echo Dot 5 (`cannoli`) and the Echo 4 (`laser`) lose their
+  "find the USB serial" step: no image builder takes one, one recovery and one bundle serve every unit, and Firebreak reads the
+  Echo's serial from the loader it starts in the Echo. The Cannoli recovery now reports the serial of the Dot it runs on instead
+  of one substituted when it was packaged. It needs the Firebreak, cannoli-os-builder, laser-os-builder and
+  twrp_device_amazon_cannoli checkouts that come with this change; none of it has run on an Echo yet, and whether the recovery's
+  `ro.serialno` is set is to be checked at the next recovery build.
+
+## 2026-11-29 — Music Assistant's party code and the music page as home on the Echo Show
+
+- **The Echo Show can show Music Assistant's party QR code.** With Music Assistant's Party plugin letting guests in,
+  the music page gets a sixth tab, Party: the plugin's QR code, big, with the party's name and the address under it.
+  Guests scan it with their phone's camera and add songs to the queue, no app or account needed. The screen stays on
+  while the tab is in front, the plugin's anti burn-in moves code and words from side to side every 10 minutes as on
+  its own dashboard, and the tab goes away again once guest access is switched off. It needs the Music Assistant
+  token on the settings page, as the library does. Tested on the PC; not yet on an Echo Show with a real Music
+  Assistant.
+- **The music page as the Echo Show's home**: the settings page's Screen page offers "The music page" beside the face
+  and the apps. The face still comes for requests, timers and calls, and the page comes back on the tab it was on 15 s
+  after the face is idle again.
+- **Fewer speakers on an Echo Show**: the guide now says how. Give the Echo a Music Assistant user of its own, limited
+  to the speakers it should list, and make its token as that user.
+
+## 2026-11-29 — Noise reduction no longer loses the start of the command
+
+- **With noise reduction on, a command said right after the wake word arrives whole** (issue #261, found and measured
+  by PatrickGlet on an Echo Dot 2). Noise reduction first listens to the second before the request, and the Echo then
+  sends what was said since the wake word; on a Dot 2 that took about 0.4 s of the part of hassmic that reads the
+  microphone, longer than Amazon's audio service keeps the microphone's audio waiting, so 80 to 190 ms right after the
+  wake word were lost: with "Wake word in the request" on, the first sounds of the command ("wie spät" heard as "wie
+  wählst"). Now that work is spread over the next moments, half of the time at most, and catches up within a second or
+  two (tested on the PC at a Dot 2's cost; not yet on a Dot 2 itself). The log says when a block of the microphone's audio took long enough that some may have been
+  lost.
+
+## 2026-11-29 — The wake word keeps working after many in a row
+
+- **The Echo no longer stops hearing its wake word after a burst of them** (PR #243, by heyuhang0). Amazon's wake
+  word engine ends itself after about a dozen wake words in a short time, as a guard against running away, and
+  leaves starting it again to the program around it. hassmic did not, so the Echo stayed deaf to the wake word, while
+  still connected, until it was restarted. Now it starts again at once, as on a stock Echo, and the log says so. The
+  sound detection's decoder, which is the same kind, is started again the same way.
+
+## 2026-11-29 — Home Assistant's wake word: a wait after a failed run
+
+- **With Home Assistant's wake word, an Echo no longer floods Home Assistant when its wake word engine is down**
+  (PR #195, by tkone88). The Echo keeps a run open in Home Assistant that waits for the wake word; when Home Assistant
+  ended that run with an error at once (the openWakeWord app restarting, Home Assistant starting), the Echo asked for
+  the next at once: an Echo Dot 2 asked 5289 times in 170 s, up to 510 a second, each with the error ring, until Home
+  Assistant's supervisor restarted its core. Now it waits 1 s, then 2, 4, … up to 30 s, and asks at once again after
+  a run that went well. The error ring shows once for failures in a row, and not with do not disturb on. A request
+  you made that fails still shows the error ring as before. The Echo's own wake word engines are unchanged.
+
+## 2026-11-29 — Bluetooth: the chime without the voice
+
+- **Keep the chime when a phone connects, drop the spoken words.** "Bluetooth announcements" used to switch off the
+  chime as well as "Connected to …". Now it is only the words; the chimes are the sounds "Bluetooth connected" and
+  "Bluetooth disconnected" (settings page, Sounds), each with a switch of its own, so any combination works. If you had
+  the announcements off to have silence, the chimes now play: switch those two sounds off to keep it as quiet as
+  before.
+
+## 2026-11-29 — Echo Show: a hung screen given up sooner
+
+- **An Echo Show whose screen app came up and then hung gave up on it only after eight restarts**, not three as
+  meant, when the app took longer than a moment to start (as on a busy Echo). It now counts as a hang however late
+  it came up.
+
 ## 2026-11-29 — The Echo Show's face: princesses, sleep and play
 
 - **Princesses come out of a magic door**: every hour or two by day a small sparkly door appears at the foot of the
@@ -315,6 +473,15 @@ What changed for people using the Echo, newest first. Details and measurements a
   close the holes the unlocks use, an unlock that does not take can leave the Echo unusable, and the Echo must never
   update on the way (no Alexa app, no Wi-Fi until the install puts it there). Whether a version still unlocks is the
   unlock's XDA thread's to say.
+
+## 2026-11-23 — The wake word right after a reply
+
+- **"Alexa" said as a reply ends is heard (Amazon's wake words, every Echo; tried on an Echo Dot 2).** After most
+  requests the Echo ended the session of Amazon's wake word engine, which threw away what the engine had heard so far:
+  a wake word begun while the reply's last word still played was lost, and you had to wait a moment before the next
+  request (issue #218). The session now runs on. On the Echo Dot 2 the next request started 0.22 s after a reply;
+  before, none of 326 wake words in 16 days had come within 0.8 s of one. Wake words by microWakeWord are as they
+  were.
 
 ## 2026-11-23 — Plugins: an update that may do more asks first; room for any number of plugin features
 

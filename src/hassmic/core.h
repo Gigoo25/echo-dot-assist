@@ -118,9 +118,9 @@ int  core_follow_up(void);                       /* the pipeline being started a
 void core_restart_after(void);                  /* start another pipeline once the current one has finished */
 int  core_wake_run_ended(int failed);            /* lock held: a run ended during a reply; 1: the one that only listened for the wake word */
 void core_run_over(void);                        /* lock held: the run has ended while its reply is (about to be) spoken; with -w remote the wake word may cut it */
-void core_error(void);
+int core_error(void);                   /* 1: it ended the run (0: a cancelled run's complaint, a reply plays) */
 /* Home Assistant heard no request (stt-no-text-recognized): the turn ends quietly, without core_error's ring */
-void core_no_speech(void);
+int core_no_speech(void);               /* 1: it ended the run, as core_error */
 /* Mute.  The mute button drives a hardware latch that cuts the mics and lights the button red; software can set that latch
  * but never clear it (privacy guarantee of the gpio-privacy driver, verified on device).  So Home Assistant's switch is a
  * soft mute that can be undone remotely, its state shows latch OR soft mute, and unmuting with the button clears both. */
@@ -133,7 +133,7 @@ int  core_end_of_request(int set);               /* the end of a request heard o
 int  core_stop_ends_listening(int set);          /* "<wake word>, stop" also ends listening (main.c stop_word), -1 reads */
 int  core_answer_by_voice(int set);              /* "<wake word>, answer" also answers a Drop In or a plugin's call (main.c
                                                     core_transcript; a phone's always), -1 reads */
-int  core_bt_announce(int set);                  /* same: chime and "Connected to <name>" when a phone connects */
+int  core_bt_announce(int set);                  /* same: "Connected to <name>" spoken (the chime: its own sound) */
 int  core_bluetooth(int set);                   /* same; -B on the command line: leave the radio to the stock stack */
 int  core_dnd(int set);                          /* same: do not disturb, announcements are dropped (the protocol checks) */
 int  core_volume(void);
