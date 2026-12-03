@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go vet ./...)",
+      "Bash(tmux capture-pane *)",
+      "Bash(systemctl is-active *)",
+      "Bash(statix check *)",
+      "Bash(nix log *)",
+      "Bash(findmnt *)",
+      "mcp__unifi-network__unifi_batch_status",
+      "mcp__unifi-network__unifi_tool_index",
+      "mcp__home-assistant__ha_eval_template",
+      "mcp__home-assistant__ha_get_integration",
+      "mcp__home-assistant__ha_get_skill_guide",
+      "mcp__home-assistant__ha_get_entity",
+      "mcp__home-assistant__ha_get_logs",
+      "mcp__home-assistant__ha_get_app",
+      "mcp__home-assistant__ha_search",
+      "mcp__home-assistant__ha_config_get_automation",
+      "mcp__home-assistant__ha_get_history"
+    ]
+  }
+}
