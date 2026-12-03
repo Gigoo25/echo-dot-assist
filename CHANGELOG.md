@@ -2,6 +2,23 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-02 — The Echo Show's face: a pet to look after
+
+- **Meals and a treat pouch**: it eats twice a day (breakfast as it wakes, dinner at 17:30), and hunger now takes several
+  treats. Treats are in a pouch that slides up at the bottom right only when it wants one; eight new treats.
+- **Poops to clean up**: every second treat brings a poop a little later. Drag a bag from the dispenser onto it, then drag the
+  bag into the trash can that appears; until then it pulls faces and eats nothing.
+- **Care**: it gets grubby (scrub it with the sponge from the pouch), poorly when a poop is left too long (medicine from the
+  pouch; sick before dirty, one at a time), and has a happiness meter that shows only when it needs attention. Stroke above
+  the eyes to pet it.
+- **Evenings**: a moon in its real phase, now and then behind clouds; tap it to tuck the pet in early. It still sleeps by
+  itself from 8 PM. Tapped while asleep it wakes groggy, yawns, and dozes back off; it no longer smiles or gets cross at night.
+- **Music**: the song bar pops up like a console notification (the art first, the rest rolling out) and hides after 6 s; a
+  little note dances by the clock while music plays, tap it to bring the bar back. More ways to groove and more moods.
+- **Holiday pictures stay at the bottom left** (fireworks anywhere) and slide out of the way while the pet's things need the
+  corner. Halloween and Bethlehem no longer show two moons; the Pentecost dove is drawn anew.
+- The cross face takes a real jab now (five quick taps), not a child's happy tapping.
+
 ## 2026-12-02 — Echo Input: no more Wi-Fi drop every half hour
 
 - **The Echo Input no longer loses Wi-Fi for about 13 seconds every half hour** (issue #251). Amazon's memory watchdog

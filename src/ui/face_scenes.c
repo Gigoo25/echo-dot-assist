@@ -74,7 +74,7 @@ static void moon(struct scene *s, float x, float y, float r, int crescent)
 static void town(struct scene *s, float x, float g)         /* Bethlehem by night */
 {
     float h = s->h;
-    moon(s, 0.92f * s->w, 0.14f * h, 0.05f * h, 1);
+    if (!fun.moon_up && fun.aside_l < 0.5f) moon(s, x + 0.22f * h, g - 0.62f * h, 0.05f * h, 1);   /* (evenings: the lights-out moon is the one; stepped aside, the town alone) */
     static const float hs[3][3] = { { -0.17f, 0.1f, 0.13f }, { -0.06f, 0.12f, 0.2f }, { 0.07f, 0.1f, 0.12f } };
     for (int i = 0; i < 3; i++) {
         float x0 = x + hs[i][0] * h, wd = hs[i][1] * h, ht = hs[i][2] * h, glow = 0.85f + 0.15f * sinf(s->now / 600.0f + i * 2.3f);
@@ -196,22 +196,39 @@ static void tomb(struct scene *s, float x, float g)         /* the empty tomb, t
     d_dot(s, x + 0.08f * h, g - 0.045f * h, 0.045f * h, 0x9E9E9E, 255);                                     /* the stone, rolled away */
     d_dot(s, x + 0.07f * h, g - 0.056f * h, 0.022f * h, 0xB0B0B0, 255);
 }
+static void quill(struct scene *s, float x0, float y0, float x1, float y1, float wd, uint32_t c)   /* a feather: rounded at its tip */
+{
+    d_seg(s, x0, y0, x1, y1, wd, c, 255);
+    d_dot(s, x1, y1, wd / 2, c, 255);
+}
 static void dove(struct scene *s, float x, float y)         /* the Holy Spirit descending like a dove */
 {
-    float h = s->h, t = (float)(s->now % 600000);
+    float h = s->h, t = (float)(s->now % 600000), u = 0.11f * h;   /* u: its size */
     x += 0.02f * s->w * sinf(t / 2200); y += 0.015f * h * sinf(t / 900);
-    for (int i = 0; i < 5; i++) {                           /* light coming down with it */
+    d_dot(s, x, y - 0.1f * u, 0.95f * u, 0xFFF3C4, 40);       /* a soft glow round it */
+    d_dot(s, x, y - 0.1f * u, 0.65f * u, 0xFFF3C4, 45);
+    for (int i = 0; i < 5; i++) {                           /* light falling from it */
         float k = 0.5f + 0.5f * sinf(t / 350 + i * 1.7f), d = fmodf(t / 1800 + i * 0.2f, 1);
-        sparkle(s, x + (-0.06f + 0.03f * i) * h, y + 0.06f * h + d * 0.3f * h, (0.006f + 0.012f * k) * h * (1 - d), 0xFFF3C4);
+        sparkle(s, x + (-0.5f + 0.25f * i) * u, y + 0.5f * u + d * 2.2f * u, (0.05f + 0.1f * k) * u * (1 - d), 0xFFF3C4);
     }
-    float up = 0.5f + 0.5f * sinf(t / 200), L = 0.1f * h * (0.3f + 0.7f * up);
-    d_quad(s, x - 0.02f * h, y - 0.005f * h, x + 0.03f * h, y - 0.005f * h, x + 0.07f * h, y + 0.04f * h - L, x + 0.005f * h, y + 0.02f * h - L, 0xE0E0E0, 255);
-    d_quad(s, x + 0.04f * h, y - 0.01f * h, x + 0.04f * h, y + 0.015f * h, x + 0.095f * h, y + 0.03f * h, x + 0.095f * h, y - 0.018f * h, 0xF5F5F5, 255);
-    d_rect(s, x - 0.055f * h, y - 0.022f * h, x + 0.055f * h, y + 0.022f * h, 0.022f * h, 0xFFFFFF, 255);
-    d_dot(s, x - 0.058f * h, y - 0.022f * h, 0.022f * h, 0xFFFFFF, 255);
-    d_tri(s, x - 0.076f * h, y - 0.026f * h, x - 0.076f * h, y - 0.014f * h, x - 0.094f * h, y - 0.02f * h, 0xFFB74D, 255);
-    d_dot(s, x - 0.064f * h, y - 0.026f * h, 0.004f * h, 0x333333, 255);
-    d_quad(s, x - 0.02f * h, y - 0.008f * h, x + 0.03f * h, y - 0.008f * h, x + 0.06f * h, y - 0.008f * h - L, x - 0.005f * h, y - 0.008f * h - 0.85f * L, 0xFFFFFF, 255);
+    float up = 0.5f + 0.5f * sinf(t / 260);                 /* a slow beat of the wings */
+    float sx = x + 0.05f * u, sy = y - 0.12f * u;           /* the shoulder (it faces left) */
+    for (int i = 0; i < 4; i++) {                           /* the far wing, behind: a little lower, greyer */
+        float a = 0.55f + 0.7f * up + 0.55f - i * 0.2f, l = (0.78f - 0.09f * i) * u;
+        quill(s, sx + 0.06f * u * i, sy, sx + 0.06f * u * i + l * cosf(a) * 0.8f, sy - l * sinf(a) * 0.8f, 0.17f * u, 0xC9D2DF);
+    }
+    for (int i = 0; i < 3; i++)                             /* the tail: three feathers fanned out behind */
+        quill(s, x + 0.3f * u, y, x + 0.95f * u, y + (-0.12f + 0.16f * i) * u, 0.2f * u, i == 1 ? 0xFFFFFF : 0xE6EBF2);
+    d_rect(s, x - 0.45f * u, y - 0.22f * u, x + 0.42f * u, y + 0.2f * u, 0.21f * u, 0xFFFFFF, 255);   /* the body */
+    d_dot(s, x - 0.5f * u, y - 0.3f * u, 0.2f * u, 0xFFFFFF, 255);   /* the head */
+    d_tri(s, x - 0.66f * u, y - 0.34f * u, x - 0.66f * u, y - 0.24f * u, x - 0.84f * u, y - 0.28f * u, 0xFFB74D, 255);   /* the beak */
+    d_dot(s, x - 0.56f * u, y - 0.34f * u, 0.035f * u, 0x333333, 255);   /* the eye */
+    for (int i = 0; i < 5; i++) {                           /* the near wing: feathers fanned from the shoulder, longest in front */
+        float a = 0.55f + 0.7f * up + 0.62f - i * 0.2f, l = (1.0f - 0.11f * i) * u;
+        float rx = sx + 0.07f * u * i;
+        quill(s, rx, sy, rx + l * cosf(a), sy - l * sinf(a), 0.19f * u, i & 1 ? 0xF1F4F8 : 0xFFFFFF);
+    }
+    d_dot(s, sx + 0.1f * u, sy + 0.02f * u, 0.2f * u, 0xFFFFFF, 255);   /* the wing's root, smooth over the body */
 }
 static void flag(struct scene *s, float x0, float y0)       /* a waving flag on its pole */
 {
@@ -325,33 +342,35 @@ void particles(struct scene *s, int th)
 }
 /* the theme's own pictures, around the face: hats sit on it (cx, top: the eyes' middle and top edge), the rest stays
  * in the corners, clear of the eyes and the clock */
-#define ADVENT_ZOOM 0.5f
+#define ADVENT_ZOOM 0.42f
 void decor(struct scene *s, int th, int week, int left)
 {
-    float w = s->w, h = s->h, g = 0.93f * h, rx = 0.86f * w, t = (float)(s->now % 600000);
+    float w = s->w, h = s->h, g = 0.93f * h, lx = 0.14f * w, t = (float)(s->now % 600000);
+    /* the holiday's picture at the foot on the left, and only there (what flies, fireworks, anywhere): the right is the
+     * pouch's, the moon's and the music bar's; the pet's things on the left slide it out of the way (face.c) */
     switch (th) {
     case T_ADVENT:
-        zoom(0.06f * w, g, ADVENT_ZOOM);                        /* the wreath and the day's picture smaller, each kept on its corner */
-        wreath(s, 0.12f * w, 0.88f * h, week);
-        zoom(rx + 0.06f * w, g, ADVENT_ZOOM);
+        zoom(0.02f * w, g, ADVENT_ZOOM);                        /* the day's picture with the wreath at its foot: one small group */
         switch (story(left)) {
-        case S_ANGEL: zoom(rx + 0.06f * w, 0.62f * h, ADVENT_ZOOM); angel(s, rx, 0.5f * h); break;
-        case S_ROAD: road(s, rx - 0.02f * w, g); break;
-        case S_TOWN: town(s, rx, g); break;
-        case S_SHEPHERDS: shepherds(s, rx - 0.02f * w, g); break;
-        default: big_star(s, rx, 0.17f * h, 0.07f * h, g - 0.28f * h); stable(s, rx, g, 0); break;
+        case S_ANGEL: zoom(0.02f * w, 0.62f * h, ADVENT_ZOOM); angel(s, 0.2f * w, 0.5f * h); break;
+        case S_ROAD: road(s, 0.22f * w, g); break;
+        case S_TOWN: town(s, 0.2f * w, g); break;
+        case S_SHEPHERDS: shepherds(s, 0.22f * w, g); break;
+        default: big_star(s, 0.2f * w, 0.17f * h, 0.07f * h, g - 0.28f * h); stable(s, 0.2f * w, g, 0); break;
         }
+        zoom(0.02f * w, g, ADVENT_ZOOM);
+        wreath(s, 0.36f * w, 0.99f * h, week);
         zoom_off();
         break;
     case T_CHRISTMAS:
-        zoom(rx + 0.06f * w, g, ADVENT_ZOOM);
-        big_star(s, rx, 0.17f * h, 0.07f * h, g - 0.28f * h);
-        stable(s, rx, g, 1);
+        zoom(0.02f * w, g, ADVENT_ZOOM);
+        big_star(s, 0.2f * w, 0.17f * h, 0.07f * h, g - 0.28f * h);
+        stable(s, 0.2f * w, g, 1);
         zoom_off();
         break;
     case T_EPIPHANY: {
-        big_star(s, rx, 0.2f * h, 0.08f * h, 0);
-        for (int i = 0; i < 3; i++) crown(s, (0.07f + 0.07f * i) * w, g - 0.01f * h * fabsf(sinf(t / 400 + i * 0.9f)), (uint32_t[]){ 0xE53935, 0x1E88E5, 0x43A047 }[i]);
+        big_star(s, 0.14f * w, 0.42f * h, 0.07f * h, 0);       /* the star over the three crowns */
+        for (int i = 0; i < 3; i++) crown(s, (0.05f + 0.06f * i) * w, g - 0.01f * h * fabsf(sinf(t / 400 + i * 0.9f)), (uint32_t[]){ 0xE53935, 0x1E88E5, 0x43A047 }[i]);
         break;
     }
     case T_NEWYEAR: {
@@ -360,8 +379,8 @@ void decor(struct scene *s, int th, int week, int left)
         break;
     }
     case T_VALENTINE: {
-        float bx = 0.87f * w + 0.012f * w * sinf(t / 800), by = 0.42f * h + 0.015f * h * sinf(t / 1100);
-        d_seg(s, bx, by + 0.07f * h, 0.86f * w, 0.95f * h, 0.004f * h, 0xBDBDBD, 255);
+        float bx = 0.13f * w + 0.012f * w * sinf(t / 800), by = 0.42f * h + 0.015f * h * sinf(t / 1100);
+        d_seg(s, bx, by + 0.07f * h, 0.14f * w, 0.95f * h, 0.004f * h, 0xBDBDBD, 255);
         heart(s, bx, by, 0.08f * h, 0xFF3D6E);
         d_dot(s, bx - 0.035f * h, by - 0.035f * h, 0.012f * h, 0xFFB3C8, 255);
         break;
@@ -369,7 +388,7 @@ void decor(struct scene *s, int th, int week, int left)
     case T_PATRICK:
         rainbow(s, 0.12f * w, 0.95f * h);
         for (int i = 0; i < 3; i++) {
-            float sx = (0.82f + 0.05f * i) * w, sw = 0.012f * w * sinf(t / 900 + i);
+            float sx = (0.06f + 0.04f * i) * w, sw = 0.012f * w * sinf(t / 900 + i);
             d_seg(s, sx, g, sx + sw, g - (0.1f + 0.03f * (i % 2)) * h, 0.007f * h, 0x1F8F3A, 255);
             shamrock(s, sx + sw, g - (0.13f + 0.03f * (i % 2)) * h, 0.035f * h);
         }
@@ -377,29 +396,27 @@ void decor(struct scene *s, int th, int week, int left)
     case T_PALM: {
         float sw = 0.1f * sinf(t / 900);
         palm(s, 0.03f * w, 0.98f * h, -1.15f + sw, 0.42f * h);
-        palm(s, 0.97f * w, 0.98f * h, -3.1416f + 1.15f - sw, 0.42f * h);
         break;
     }
     case T_EASTER:
-        tomb(s, rx, g);
+        tomb(s, 0.135f * w, g);
         for (int i = 0; i < 7; i++) {                       /* a tuft of grass under the lilies */
-            float gx = (0.04f + 0.025f * i) * w;
+            float gx = (0.015f + 0.016f * i) * w;
             d_tri(s, gx - 0.012f * w, g + 0.02f * h, gx + 0.012f * w, g + 0.02f * h, gx + 0.004f * w * (i % 3 - 1), g - (0.035f + 0.015f * (i % 2)) * h, i % 2 ? 0x388E3C : 0x2E7D32, 255);
         }
-        lily(s, 0.08f * w, g, 0.17f * h, 0); lily(s, 0.15f * w, g, 0.22f * h, 1.7f);
+        lily(s, 0.035f * w, g, 0.15f * h, 0); lily(s, 0.075f * w, g, 0.19f * h, 1.7f);   /* (in front of the tomb: clear of the music bar) */
         break;
-    case T_PENTECOST: dove(s, 0.84f * w, 0.24f * h); break;
+    case T_PENTECOST: dove(s, 0.14f * w, 0.62f * h); break;
     case T_JULY4: {
-        static const float at[2][2] = { { 0.88f, 0.22f }, { 0.84f, 0.55f } };
+        static const float at[2][2] = { { 0.78f, 0.24f }, { 0.84f, 0.55f } };   /* (clear of the evening's moon) */
         fireworks(s, at, 2);
         flag(s, 0.04f * w, 0.55f * h);
         break;
     }
     case T_HALLOWEEN:
-        moon(s, 0.1f * w, 0.16f * h, 0.06f * h, 0);
-        pumpkin(s, 0.88f * w, g, 0.065f * h);
+        pumpkin(s, 0.12f * w, g, 0.065f * h);
         break;
-    case T_THANKS: turkey(s, rx, g); break;
+    case T_THANKS: turkey(s, lx, g); break;
     default: break;
     }
 }
@@ -429,17 +446,19 @@ void wear(struct scene *s, int th, float cx, float cy, float sep, float top)
 /* the treats to feed it: a new one after each is eaten, from what the day has */
 enum { TK_CHIP, TK_SPRINKLE, TK_DONUT, TK_CUPCAKE, TK_APPLE, TK_CONE, TK_LOLLIPOP, TK_CANDYCANE, TK_GINGER, TK_STAR,
        TK_COCOA, TK_PIE, TK_APPLEPIE, TK_CANDY, TK_CARAMEL, TK_CANDYCORN, TK_HEART, TK_CHOCEGG, TK_CARROT, TK_POPSICLE,
-       TK_MELON, TK_SHAMROCK };
+       TK_MELON, TK_SHAMROCK, TK_STRAWBERRY, TK_BANANA, TK_CHERRY, TK_GRAPES, TK_PIZZA, TK_MACARON, TK_CHEESE,
+       TK_PANCAKES };   /* (at most NTREAT) */
 int treat_set(int th, const unsigned char **l)
 {
-    static const unsigned char plain[] = { TK_CHIP, TK_SPRINKLE, TK_DONUT, TK_CUPCAKE, TK_APPLE, TK_CONE, TK_LOLLIPOP };
+    static const unsigned char plain[] = { TK_CHIP, TK_SPRINKLE, TK_DONUT, TK_CUPCAKE, TK_APPLE, TK_CONE, TK_LOLLIPOP, TK_STRAWBERRY,
+                                          TK_BANANA, TK_CHERRY, TK_GRAPES, TK_PIZZA, TK_MACARON, TK_CHEESE, TK_PANCAKES };
     static const unsigned char xmas[] = { TK_CANDYCANE, TK_GINGER, TK_STAR, TK_COCOA, TK_SPRINKLE };
-    static const unsigned char party[] = { TK_CUPCAKE, TK_SPRINKLE, TK_DONUT, TK_COCOA };
+    static const unsigned char party[] = { TK_CUPCAKE, TK_SPRINKLE, TK_DONUT, TK_COCOA, TK_PIZZA, TK_MACARON };
     static const unsigned char thanks[] = { TK_PIE, TK_APPLEPIE, TK_APPLE };
     static const unsigned char fall[] = { TK_CANDY, TK_CARAMEL, TK_CANDYCORN };
-    static const unsigned char love[] = { TK_HEART, TK_CUPCAKE, TK_LOLLIPOP };
-    static const unsigned char spring[] = { TK_CHOCEGG, TK_CARROT, TK_CUPCAKE };
-    static const unsigned char summer[] = { TK_POPSICLE, TK_MELON, TK_CONE };
+    static const unsigned char love[] = { TK_HEART, TK_CUPCAKE, TK_LOLLIPOP, TK_STRAWBERRY, TK_MACARON, TK_CHERRY };
+    static const unsigned char spring[] = { TK_CHOCEGG, TK_CARROT, TK_CUPCAKE, TK_PANCAKES };
+    static const unsigned char summer[] = { TK_POPSICLE, TK_MELON, TK_CONE, TK_STRAWBERRY, TK_CHERRY, TK_GRAPES };
     static const unsigned char green[] = { TK_SHAMROCK, TK_APPLE, TK_CUPCAKE };
 #define SET(a) (*l = a, (int)sizeof a)
     switch (th) {
@@ -619,6 +638,62 @@ void treat(struct scene *s, int k, float x, float y)
     case TK_SHAMROCK:
         d_dot(s, x, y, r, 0xE8C48A, 255);
         shamrock(s, x, y - 0.12f * r, 0.42f * r);
+        break;
+    case TK_STRAWBERRY:
+        d_tri(s, x - 0.8f * r, y - 0.35f * r, x + 0.8f * r, y - 0.35f * r, x, y + 1.0f * r, 0xE53935, 255);
+        d_dot(s, x - 0.42f * r, y - 0.3f * r, 0.4f * r, 0xE53935, 255);
+        d_dot(s, x + 0.42f * r, y - 0.3f * r, 0.4f * r, 0xE53935, 255);
+        for (int i = 0; i < 6; i++) d_dot(s, x + (-0.4f + 0.4f * (i % 3) + (i / 3 ? 0.2f : 0)) * r, y + (-0.15f + 0.4f * (i / 3)) * r, 0.06f * r, 0xFFF59D, 255);
+        for (int i = -1; i <= 1; i++) d_tri(s, x, y - 0.6f * r, x + 0.55f * i * r - 0.15f * r, y - 0.9f * r + (i ? 0.15f : 0) * r, x + 0.55f * i * r + 0.15f * r, y - 0.9f * r + (i ? 0.15f : 0) * r, 0x43A047, 255);
+        break;
+    case TK_BANANA:
+        d_arc(s, x, y - 0.9f * r, 1.2f * r, 0.42f * r, 0.5f, 2.65f, 0xFDD835, 255);
+        d_arc(s, x, y - 0.9f * r, 1.03f * r, 0.08f * r, 0.7f, 2.45f, 0xFFF59D, 255);
+        d_dot(s, x + 1.06f * r, y - 0.35f * r, 0.12f * r, 0x6D4C41, 255);
+        d_dot(s, x - 1.06f * r, y - 0.35f * r, 0.1f * r, 0x6D4C41, 255);
+        break;
+    case TK_CHERRY:
+        d_seg(s, x - 0.45f * r, y + 0.1f * r, x + 0.1f * r, y - 1.0f * r, 0.08f * r, 0x558B2F, 255);
+        d_seg(s, x + 0.5f * r, y + 0.2f * r, x + 0.1f * r, y - 1.0f * r, 0.08f * r, 0x558B2F, 255);
+        d_quad(s, x + 0.1f * r, y - 1.0f * r, x + 0.5f * r, y - 1.25f * r, x + 0.8f * r, y - 1.05f * r, x + 0.4f * r, y - 0.9f * r, 0x43A047, 255);
+        d_dot(s, x - 0.45f * r, y + 0.45f * r, 0.45f * r, 0xC62828, 255);
+        d_dot(s, x + 0.5f * r, y + 0.55f * r, 0.45f * r, 0xC62828, 255);
+        d_dot(s, x - 0.6f * r, y + 0.3f * r, 0.12f * r, 0xFF8A80, 255);
+        d_dot(s, x + 0.35f * r, y + 0.4f * r, 0.12f * r, 0xFF8A80, 255);
+        break;
+    case TK_GRAPES: {
+        static const float g[7][2] = { { -0.5f, -0.4f }, { 0.0f, -0.45f }, { 0.5f, -0.4f }, { -0.25f, 0.05f }, { 0.25f, 0.05f }, { 0.0f, 0.5f }, { -0.5f, 0.45f } };
+        d_seg(s, x, y - 0.75f * r, x + 0.15f * r, y - 1.2f * r, 0.1f * r, 0x6D4C41, 255);
+        d_quad(s, x + 0.05f * r, y - 0.9f * r, x + 0.5f * r, y - 1.2f * r, x + 0.85f * r, y - 0.95f * r, x + 0.4f * r, y - 0.75f * r, 0x43A047, 255);
+        for (int i = 0; i < 6; i++) d_dot(s, x + g[i][0] * r, y + g[i][1] * r, 0.32f * r, 0x7E57C2, 255);
+        for (int i = 0; i < 3; i++) d_dot(s, x + g[i][0] * r - 0.1f * r, y + g[i][1] * r - 0.1f * r, 0.08f * r, 0xD1C4E9, 255);
+        break;
+    }
+    case TK_PIZZA:
+        d_tri(s, x - 0.85f * r, y - 0.75f * r, x + 0.85f * r, y - 0.75f * r, x, y + 1.0f * r, 0xFFCA28, 255);
+        d_rect(s, x - 0.95f * r, y - 0.98f * r, x + 0.95f * r, y - 0.62f * r, 0.18f * r, 0xD7A35E, 255);
+        d_dot(s, x - 0.3f * r, y - 0.3f * r, 0.17f * r, 0xD84315, 255);
+        d_dot(s, x + 0.3f * r, y - 0.25f * r, 0.17f * r, 0xD84315, 255);
+        d_dot(s, x, y + 0.3f * r, 0.15f * r, 0xD84315, 255);
+        break;
+    case TK_MACARON:
+        d_rect(s, x - 0.85f * r, y - 0.7f * r, x + 0.85f * r, y - 0.1f * r, 0.3f * r, 0xF8BBD0, 255);
+        d_rect(s, x - 0.8f * r, y - 0.15f * r, x + 0.8f * r, y + 0.15f * r, 0.12f * r, 0xFFF8E1, 255);
+        d_rect(s, x - 0.85f * r, y + 0.1f * r, x + 0.85f * r, y + 0.7f * r, 0.3f * r, 0xF8BBD0, 255);
+        d_rect(s, x - 0.5f * r, y - 0.6f * r, x - 0.1f * r, y - 0.48f * r, 0.06f * r, 0xFFFFFF, 200);
+        break;
+    case TK_CHEESE:
+        d_tri(s, x - 0.95f * r, y + 0.6f * r, x + 0.95f * r, y + 0.6f * r, x + 0.95f * r, y - 0.75f * r, 0xFFD54F, 255);
+        d_rect(s, x - 0.95f * r, y + 0.45f * r, x + 0.95f * r, y + 0.7f * r, 0.05f * r, 0xFBC02D, 255);
+        d_dot(s, x + 0.5f * r, y + 0.05f * r, 0.18f * r, 0xF9A825, 255);
+        d_dot(s, x + 0.0f * r, y + 0.3f * r, 0.12f * r, 0xF9A825, 255);
+        d_dot(s, x + 0.72f * r, y - 0.35f * r, 0.1f * r, 0xF9A825, 255);
+        break;
+    case TK_PANCAKES:
+        for (int i = 0; i < 3; i++) d_rect(s, x - 0.95f * r, y + (0.45f - 0.38f * i) * r, x + 0.95f * r, y + (0.8f - 0.38f * i) * r, 0.17f * r, i % 2 ? 0xE0A85E : 0xD9964A, 255);
+        d_rect(s, x - 0.3f * r, y - 0.55f * r, x + 0.3f * r, y - 0.3f * r, 0.06f * r, 0xFFF59D, 255);
+        d_rect(s, x - 0.75f * r, y - 0.42f * r, x + 0.6f * r, y - 0.28f * r, 0.07f * r, 0xA0522D, 255);
+        d_rect(s, x + 0.45f * r, y - 0.3f * r, x + 0.6f * r, y + 0.25f * r, 0.07f * r, 0xA0522D, 255);
         break;
     default: break;
     }

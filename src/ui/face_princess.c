@@ -120,15 +120,8 @@ static void princess(struct scene *s, float x, float g, float ht, int k)
     if (k == 10) d_rect(s, P(-0.07f), yw - 0.025f * ht, P(0.07f), yw + 0.02f * ht, 0.01f * ht, 0xD32F2F, 255);   /* Mulan: a wide red sash */
     else d_rect(s, P(-0.06f), yw - 0.012f * ht, P(0.06f), yw + 0.012f * ht, 0.01f * ht, k == 8 ? 0xC9A227 : k == 7 ? 0x6D4C41 : k == 11 ? 0xFFC107 : gfx_mix(gw, 0xFFD54F, 0.6f), 255);   /* the sash */
     for (int e = -1; e <= 1; e += 2) {                          /* arms, the hands together; or one raised, waving */
-        if (e == pr_side && pr_arm > 0.01f) {
-            float a = pr_arm, ex = P(0.10f * e), ey = ys + 0.05f * ht;
-            float hx = P(0.022f * e) + (P((0.20f + 0.04f * sinf(pr_wave)) * e) - P(0.022f * e)) * a;   /* the hand: up and out */
-            float hy2 = yw + 0.035f * ht + (Q(0.98f) - (yw + 0.035f * ht)) * a;
-            float elx = ex + e * 0.07f * ht * a, ely = ey + (0.06f - 0.10f * a) * ht;   /* the elbow, out to the side */
-            d_seg(s, ex, ey, elx, ely, 0.034f * ht, skin, 255);
-            d_seg(s, elx, ely, hx, hy2, 0.032f * ht, skin, 255);
-            d_dot(s, hx, hy2, 0.026f * ht, skin, 255);
-        } else {
+        if (e == pr_side && pr_arm > 0.01f) continue;          /* the raised one: last, in front of her hair (below) */
+        else {
             d_seg(s, P(0.10f * e), ys + 0.05f * ht, P(0.03f * e), yw + 0.03f * ht, 0.034f * ht, skin, 255);
             d_dot(s, P(0.022f * e), yw + 0.035f * ht, 0.024f * ht, skin, 255);
         }
@@ -205,6 +198,25 @@ static void princess(struct scene *s, float x, float g, float ht, int k)
         d_tri(s, P(-0.03f), ty, P(0.03f), ty, x, ty - 0.075f * ht, 0xFFC107, 255);
         d_tri(s, P(0.025f), ty, P(0.065f), ty, P(0.045f), ty - 0.05f * ht, 0xFFC107, 255);
         d_dot(s, x, ty - 0.022f * ht, 0.016f * ht, k == 0 ? 0x81D4FA : 0xFF4F81, 255);
+    }
+    if (pr_arm > 0.01f) {                                       /* the raised arm, waving: in front of everything */
+        float e = (float)pr_side, a = pr_arm, a2 = a * a * (3 - 2 * a);   /* (eased up and down) */
+        float sx = P(0.095f * e), sy = ys + 0.04f * ht;         /* the shoulder */
+        /* at rest the elbow hangs by her side, the hand at her waist; raised, the upper arm goes out and a little up and
+         * the forearm stands from the elbow, swinging from it as a hand waves (pr_wave -1..1), the hand by her head */
+        float elx = sx + e * (0.035f + 0.085f * a2) * ht, ely = sy + (0.11f - 0.14f * a2) * ht;
+        float th = (0.2f + 0.38f * pr_wave) * a2;               /* the forearm's lean from upright, outwards + */
+        float fl = 0.15f * ht, rx = P(0.03f * e), ry = yw + 0.035f * ht;   /* (the rest pose's hand) */
+        float upx = elx + e * fl * sinf(th), upy = ely - fl * cosf(th);
+        float hx = rx + (upx - rx) * a2, hy2 = ry + (upy - ry) * a2;
+        d_seg(s, sx, sy, elx, ely, 0.044f * ht, skin, 255);
+        d_dot(s, elx, ely, 0.021f * ht, skin, 255);             /* the elbow, round */
+        d_seg(s, elx, ely, hx, hy2, 0.040f * ht, skin, 255);
+        float pr = 0.032f * ht, ux = (hx - elx), uy = (hy2 - ely), ul = fmaxf(1e-3f, sqrtf(ux * ux + uy * uy));
+        ux /= ul; uy /= ul;
+        d_dot(s, hx + ux * 0.01f * ht, hy2 + uy * 0.01f * ht, pr, skin, 255);   /* the palm, open */
+        d_dot(s, hx - e * uy * 0.028f * ht + ux * 0.0f, hy2 + e * ux * 0.028f * ht, 0.013f * ht, skin, 255);   /* the thumb, out */
+        if (!bare) d_dot(s, P(0.085f * e), ys + 0.03f * ht, 0.05f * ht, slv, 255);   /* her sleeve over the shoulder */
     }
 }
 #undef P
@@ -392,7 +404,20 @@ static void princess_send(struct scene *s, float from, int dir)  /* one comes: f
     if (tst_kind >= 0) { fun.pw_kind = tst_kind % NPRINCESS; tst_kind = -1; }   /* (the test page's pick) */
     if (tst_two > -2) { fun.pw_two = tst_two; tst_two = -2; }
     if (tst_gait >= 0) { fun.pw_gait = tst_gait % NGAIT; tst_gait = -1; }
-    fun.pw_waved = 0;
+    fun.pw_waved = 0; fun.pw_night = 0; fun.pw_fed = 0;
+    fun.pw_dance = s->music && s->mstate == 1;                  /* music on: she dances along, and the face with her */
+    if (fun.pw_dance && !rides(fun.pw_kind)) fun.pw_gait = G_DANCE;
+    fun.pw_treat = -1;                                          /* or brings it a treat, when it has room for one */
+    if (!fun.pw_gift && !fun.sick && !poo_left() && fun.full < 0.9f && frand(s) < 0.6f) fun.pw_treat = fun.treat_kind;
+    struct visit v; visit_plan(&v); fun.pw_dur = v.t_out;
+}
+/* tucked in: one tiptoes in from the edge, blows a kiss and goes; it smiles in its sleep */
+void princess_night(struct scene *s)
+{
+    int dir = frand(s) < 0.5f ? 1 : -1;
+    princess_send(s, dir > 0 ? -0.12f : 1.12f, dir);
+    fun.pw_night = 1; fun.pw_two = -1; fun.pw_gift = 1; fun.pw_treat = -1; fun.pw_dance = 0;
+    fun.pw_gait = rides(fun.pw_kind) ? G_OWN : G_TIPTOE;
     struct visit v; visit_plan(&v); fun.pw_dur = v.t_out;
 }
 /* advance the visit; sets pw_on/pw_x for the eyes to follow, pw_phase (0 walking, 1 her move, 2 waving). returns whether
@@ -409,9 +434,14 @@ int princess_update(struct scene *s, int allow)
     fun.pw_phase = e < v.t_in ? 0 : e < v.t_act ? 1 : e < v.t_wave ? 2 : 0;
     if (fun.pw_phase == 2 && !fun.pw_waved) {                   /* she waves: the face, all smiles (a kiss: heart eyes after) */
         fun.pw_waved = 1;
-        mood(s, F_WAVE, fun.pw_gift ? WAVE_MS - 500 : WAVE_MS + 400);
+        if (!fun.pw_night) { mood(s, F_WAVE, fun.pw_gift ? WAVE_MS - 500 : WAVE_MS + 400); happy_add(s, 0.05f); }
     }
-    if (fun.pw_phase == 2 && fun.pw_gift && e >= v.t_wave - 520 && fun.mood == F_WAVE) mood(s, F_HEARTS, 1600);
+    if (fun.pw_phase == 2 && fun.pw_gift && !fun.pw_night && e >= v.t_wave - 520 && fun.mood == F_WAVE) mood(s, F_HEARTS, 1600);
+    if (fun.pw_phase == 2 && fun.pw_night && e >= v.t_wave - 300) fun.night_smile_until = s->now + 6000;   /* the kiss landed */
+    if (fun.pw_treat >= 0 && !fun.pw_fed && fun.pw_phase == 2 && e >= v.t_act + 0.95f * WAVE_MS) {   /* her treat reached its mouth */
+        fun.pw_fed = 1;
+        if (!poo_left() && !fun.sick && fun.full < 0.95f) { feed(s, fun.pw_treat); mood(s, F_MUNCH, 2000); }
+    }
     fun.pw_on = 1;
     return 1;
 }
@@ -539,13 +569,17 @@ static void princess_one(struct scene *s, int k, float xf, float e, int lead, fl
         }
     } else if (fun.pw_phase == 1) {                             /* her move */
         float a = (e - v.t_in) / ACT_MS;
-        princess_act(s, k, xf * w, 0.99f * h, 0.19f * h * grow, fun.pw_dir, toward, a, &dx, &dy);
+        if (fun.pw_dance) {                                     /* music on: a dance in place of her move, on the beat */
+            float bt = e * 3.1416f / 500;
+            pr_flare = 1 + 0.3f * fabsf(sinf(bt)); dy = -0.025f * fabsf(sinf(bt)); dx = 0.012f * sinf(bt / 2);
+            pr_arm = sinf(bt / 2) > 0 ? 0.9f : 0.25f; pr_side = sinf(bt / 4) > 0 ? 1 : -1;
+        } else princess_act(s, k, xf * w, 0.99f * h, 0.19f * h * grow, fun.pw_dir, toward, a, &dx, &dy);
         bobh = 0; sway = 0;
     } else {                                                    /* the wave, to the face */
         float b = (e - v.t_act) / WAVE_MS;
         pr_arm = clampf(b * 4, 0, 1) * clampf((1 - b) * 5, 0, 1); pr_side = toward; pr_wave = sinf(b * 6 * 6.2832f / 2);
         bobh = 0; sway = 0;
-        if (lead && fun.pw_gift && b > 0.45f) {                 /* a kiss blown: a heart drifting to the face */
+        if (lead && fun.pw_gift && b > 0.45f && b < 0.95f) {                 /* a kiss blown: a heart drifting to the face */
             float q = clampf((b - 0.45f) / 0.5f, 0, 1), hx = xf * w + toward * 0.04f * h, hy = 0.8f * h;
             float fx = hx + (0.5f * w - hx) * q, fy = hy + (0.45f * h - hy) * q - 0.12f * h * sinf(q * 3.1416f);
             heart(s, fx, fy, 0.025f * h * (1 + 0.3f * q), 0xFF6F91);
@@ -577,14 +611,31 @@ void princess_draw(struct scene *s)
     }
     princess_one(s, fun.pw_kind, fun.pw_x, e, 1, grow);
 }
+/* her treat for it, tossed from her hand to its mouth as she waves (after both are drawn: ids of the pet's own) */
+void princess_gift_draw(struct scene *s)
+{
+    if (!fun.pw_on || fun.pw_treat < 0 || fun.pw_fed || fun.pw_phase != 2) return;
+    float w = s->w, h = s->h, e = (float)(s->now - fun.pw_start);
+    struct visit v; visit_plan(&v);
+    float b = (e - v.t_act) / WAVE_MS;
+    if (b <= 0.45f) return;
+    int toward = fun.pw_x < 0.5f ? 1 : -1;
+    float q = clampf((b - 0.45f) / 0.5f, 0, 1), hx = fun.pw_x * w + toward * 0.04f * h, hy = 0.8f * h;
+    float fx = hx + (0.5f * w - hx) * q, fy = hy + (0.68f * h - hy) * q - 0.2f * h * sinf(q * 3.1416f);
+    ids(PET0 + 400, PET0 + 460);
+    zoom(fx, fy, 0.75f);
+    treat(s, fun.pw_treat, fx, fy);
+    zoom_off();
+}
 /* the magic door: now and then by day at one side, at the foot of the screen, sparkling; tapped, it opens and a
  * princess (or two) steps out */
 void door_update(struct scene *s, int allow)
 {
-    if (!allow) { if (!fun.door_open_at) fun.door_side = 0; return; }
+    if (fun.door_side && !fun.door_open_at && ((fun.door_side > 0 && fun.pouch) || (fun.door_side < 0 && fun.can))) fun.door_side = 0;   /* its corner taken */
+    if (!allow || fun.pouch || fun.can) { if (!fun.door_open_at) fun.door_side = 0; return; }   /* (the pouch, the can: their corners) */
     if (!fun.door_next) fun.door_next = s->now + (long long)((10 + frand(s) * 20) * 60000);   /* the first: 10-30 min in */
     if (!fun.door_side && !fun.pw_start && s->now >= fun.door_next) {
-        fun.door_side = frand(s) < 0.5f ? -1 : 1; fun.door_at = s->now; fun.door_open_at = 0;
+        fun.door_side = 1;   /* (the foot on the right: the left is the big holiday picture's) */ fun.door_at = s->now; fun.door_open_at = 0;
         fun.door_next = s->now + (long long)((60 + frand(s) * 90) * 60000);   /* then every hour or two and a half */
     }
     if (fun.door_side && !fun.door_open_at && s->now - fun.door_at > DOOR_MS) fun.door_side = 0;   /* not noticed: gone again */

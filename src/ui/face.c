@@ -108,6 +108,55 @@ long long face_saver_at(struct scene *s)
 }
 
 static long long ambient_due(struct scene *s);
+/* the music's bar on the face: a toast, as a games console's notification: the cover pops up alone as a round badge,
+ * the bar rolls out of it sideways with the title, stays, rolls back into the badge, and the badge drops away.  Up when a
+ * track starts or changes or is paused or played, gone TOAST_MS later; a tap on the clock at the foot brings it back.
+ * It stood there for good and hid the treat */
+#define TOAST_MS 6000
+#define T_RISE 320.0f                                           /* the badge popping up */
+#define T_ROLL 420.0f                                           /* the bar rolling out (and back in) */
+#define T_DROP 280.0f                                           /* the badge dropping away */
+#define T_IN (T_RISE + T_ROLL)
+static long long toast_at = -1;
+static char toast_title[192]; static int toast_state = -1;
+static int player_up(struct scene *s) { return s->music && (s->title[0] || s->mstate); }
+static void toast_watch(struct scene *s)                       /* a new track, or play/pause: up it comes */
+{
+    if (!player_up(s)) { toast_state = -1; toast_title[0] = 0; return; }
+    if (s->mstate != toast_state || strcmp(s->title, toast_title)) {
+        long long was = toast_at >= 0 ? s->now - toast_at : -1;
+        toast_state = s->mstate; snprintf(toast_title, sizeof toast_title, "%s", s->title);
+        if (was < 0 || was >= TOAST_MS) toast_at = s->now;     /* gone: up it comes */
+        else if (was > T_IN) toast_at = s->now - (long long)T_IN;   /* out already: it stays, its time again, no roll */
+        /* (still coming up: left alone; a title and its play state come a moment apart) */
+    }
+}
+static float ease_out(float q) { q = clampf(q, 0, 1); return 1 - (1 - q) * (1 - q) * (1 - q); }
+static float ease_back(float q)                                /* overshoots a little and settles: the badge's pop */
+{
+    q = clampf(q, 0, 1); float c = 1.7f, p = q - 1;
+    return 1 + (c + 1) * p * p * p + c * p * p;
+}
+static int toast_anim(struct scene *s, float *rise, float *roll)   /* 0: not shown; rise 0 below .. 1 up, roll 0 badge .. 1 bar */
+{
+    *rise = *roll = 0;
+    if (!player_up(s) || toast_at < 0) return 0;
+    float t = (float)(s->now - toast_at);
+    if (t < 0 || t >= TOAST_MS) return 0;
+    float out = TOAST_MS - T_DROP - T_ROLL;                     /* when it begins to roll back */
+    *rise = t < T_RISE ? ease_back(t / T_RISE) : t > TOAST_MS - T_DROP ? 1 - ease_out((t - (TOAST_MS - T_DROP)) / T_DROP) : 1;
+    *roll = t < T_RISE ? 0 : t < T_IN ? ease_out((t - T_RISE) / T_ROLL) : t > out ? 1 - ease_out((t - out) / T_ROLL) : 1;
+    return 1;
+}
+static long long toast_due(struct scene *s)                    /* moving: every frame; out: until it rolls back */
+{
+    if (!player_up(s) || toast_at < 0) return 0;
+    long long t = s->now - toast_at;
+    if (t < 0 || t >= TOAST_MS) return 0;
+    long long back = TOAST_MS - (long long)(T_DROP + T_ROLL);
+    if (t < (long long)T_IN || t > back) return s->now + 16;
+    return toast_at + back;
+}
 void soon(long long *due, long long t, long long now) { if (t > now && (!*due || t < *due)) *due = t; }
 
 /* the soonest something changes by itself: a timed pattern's end, a blink, a glance */
@@ -122,6 +171,7 @@ long long face_due(struct scene *s)
         if (m != M_MUTE && m != M_DND) soon(&due, s->face.blink_at, s->now);
         if (m == M_IDLE) soon(&due, ambient_due(s), s->now);    /* the decorations, moving */
         if (m == M_IDLE) soon(&due, persona_due(s), s->now);    /* a yawn, a burp, licking its lips */
+        if (waits(m)) soon(&due, toast_due(s), s->now);         /* the music's toast, sliding */
         if (m == M_IDLE || m == M_SETUP) soon(&due, s->face.sacc_at, s->now);
     }
     return due;
@@ -142,7 +192,7 @@ static uint32_t hue(float h)
 
 /* the wall clock; tools/uishot.c pins it to show the themes on given days */
 time_t face_time_override;
-static void face_tm(struct tm *tm)
+void face_tm(struct tm *tm)
 {
     time_t t = face_time_override ? face_time_override : time(NULL);
     localtime_r(&t, tm);
@@ -228,14 +278,24 @@ static void tapped(struct scene *s)
     fun.taps[0] = s->now; if (fun.ntap < 10) fun.ntap++;
     int quick = 0, recent = 0;
     for (int i = 0; i < fun.ntap; i++) { if (s->now - fun.taps[i] < 4000) quick++; if (s->now - fun.taps[i] < 2500) recent++; }
-    int jab = fun.ntap >= 3 && s->now - fun.taps[2] < 650;      /* three in a blink: jabbed, not played with */
+    static long long cross_at = -100000;                        /* (cross at most once in 20 s: a child's quick taps are play) */
+    int jab = fun.ntap >= 5 && s->now - fun.taps[4] < 900 && s->now - cross_at > 20000;   /* five in a blink: jabbed, not played with */
     int gentle = fun.ntap == 1 || s->now - fun.taps[1] > 1800;  /* one on its own, slowly */
     if (quick >= 9) { mood(s, F_DIZZY, 2600); fun.ntap = 0; }
-    else if (jab && fun.mood != F_GRUMPY) mood(s, F_GRUMPY, 1900);   /* startled, then a cross little squint */
-    else if (fun.mood == F_GRUMPY && s->now < fun.until) fun.until = s->now + 1200;
+    else if (jab && fun.mood != F_GRUMPY) { mood(s, F_GRUMPY, 1600); cross_at = s->now; }   /* startled, then a cross little squint */
+    else if (fun.mood == F_GRUMPY && s->now < fun.until) return;   /* (more taps: it lets it pass, no longer cross for it) */
     else if (recent >= 4) mood(s, F_GIGGLE, 1600);
     else if (gentle) mood(s, F_CONTENT, 1500);                  /* a gentle tap: content, eyes shut happy */
     else mood(s, F_SMILE, 900);
+}
+/* tapped at night: stirred, not played with.  Asleep it wakes groggy; tapped again it yawns; again, it dozes back off.
+ * Never cross at night */
+static void stirred(struct scene *s)
+{
+    int was = s->now < fun.until ? fun.mood : F_NONE;
+    if (was == F_YAWN || was == F_DOZE) mood(s, F_DOZE, 1800);
+    else if (was == F_WAKE) mood(s, F_YAWN, 2400);
+    else mood(s, F_WAKE, 2500);
 }
 /* a finger moving over the face: the eyes follow it, and back and forth tickles */
 static void rub(struct scene *s, float px, float py)
@@ -250,6 +310,23 @@ static void rub(struct scene *s, float px, float py)
     int n = 0;
     for (int i = 0; i < 8; i++) if (s->now - fun.revs[i] < 1400) n++;
     if (n >= 3) { if (fun.mood == F_TICKLE && s->now < fun.until) fun.until = s->now + 1200; else mood(s, F_TICKLE, 1200); }
+}
+/* a stroke above the eyes: slow, it is petted (leans into the finger, purrs hearts); quick back and forth, tickled */
+static void pet_stroke(struct scene *s, float px, float py)
+{
+    if (!fun.petting) { fun.petting = 1; fun.pet_dist = 0; fun.pet_x = px; fun.pet_y = py; }
+    rub(s, px, py);
+    float d = hypotf(px - fun.pet_x, py - fun.pet_y);
+    fun.pet_x = px; fun.pet_y = py;
+    if (fun.mood == F_TICKLE && s->now < fun.until) return;
+    fun.pet_dist += d;
+    if (fun.pet_dist < 0.12f * s->w) return;
+    if (fun.mood == F_PET && s->now < fun.until) fun.until = s->now + 1500;
+    else {
+        mood(s, F_PET, 1500);
+        if (s->now - fun.pet_happy_at > 30000) { happy_add(s, 0.05f); fun.pet_happy_at = s->now; }
+    }
+    if (s->now - fun.pet_heart_at > 450) { care_puff(s, px, py - 0.03f * s->h, 1); fun.pet_heart_at = s->now; }
 }
 /* the states the theme's hats and pictures stay in: all but setting up */
 static int dresses(int m)
@@ -283,6 +360,18 @@ static int catch_at(struct scene *s, float px, float py)   /* a falling one unde
     return 0;
 }
 
+/* a zigzag line as one stroke: segments with a round dot at every joint and end, so no gaps open at the corners */
+static void zigzag(struct scene *s, float x0, float y, float step, float up, float dn, int n, float wd, uint32_t c)
+{
+    float px = x0, py = y + dn;
+    for (int i = 0; i < n; i++) {
+        float nx = px + step, ny = y + (i % 2 ? dn : up);
+        d_seg(s, px, py, nx, ny, wd, c, 255);
+        d_dot(s, px, py, wd / 2, c, 255);
+        px = nx; py = ny;
+    }
+    d_dot(s, px, py, wd / 2, c, 255);
+}
 static void open_mouth(struct scene *s, float x, float y, float r, int tongue, uint32_t rim)
 {
     fan(s, x, y, r, r, 0, 3.1416f, 8, 0x4A1520);
@@ -308,19 +397,211 @@ static void z_letter(struct scene *s, float x, float y, float sz, uint32_t rgb, 
     d_seg(s, x + sz / 2, y - sz / 2, x - sz / 2, y + sz / 2, t, rgb, a);
     d_seg(s, x - sz / 2, y + sz / 2, x + sz / 2, y + sz / 2, t, rgb, a);
 }
+/* musical notes floating up from x, y, fading: n at once, drifting right (dir 1) or left */
+static void notes(struct scene *s, float x0, float y0, float tt, int n, int dir, uint32_t rgb)
+{
+    float w = s->w, h = s->h;
+    for (int i = 0; i < n; i++) {
+        float q = fmodf(tt / 1500 + (float)i / n, 1), x = x0 + dir * q * 0.17f * w, y = y0 - q * 0.28f * h + 0.02f * h * sinf(q * 9);
+        int a = (int)(255 * (q < 0.15f ? q / 0.15f : 1 - (q - 0.15f) / 0.85f));
+        d_dot(s, x, y, 0.014f * h, rgb, a);
+        d_seg(s, x + 0.012f * h, y, x + 0.012f * h, y - 0.055f * h, 0.006f * h, rgb, a);
+        d_seg(s, x + 0.012f * h, y - 0.055f * h, x + 0.032f * h, y - 0.035f * h, 0.006f * h, rgb, a);
+    }
+}
+/* the treats' pouch: slides up at the bottom right when there is food for it (hungry, a snack asked for, a treat in
+ * hand), a treat popping out of it once it is up; down again once fed */
+#define POUCH_MS 400.0f
+static int pouch_wanted(struct scene *s, int bedtime)
+{
+    return fun.treat_held || pouch_item(s, bedtime) != PI_NONE;
+}
+static void pouch_watch(struct scene *s, int want)
+{
+    if (want != fun.pouch) {
+        float was = clampf((s->now - fun.pouch_at) / POUCH_MS, 0, 1);   /* turned mid-slide: from where it is */
+        fun.pouch = want; fun.pouch_at = s->now - (long long)((1 - was) * POUCH_MS);
+    }
+}
+static float pouch_up(struct scene *s)                         /* 0 below the screen .. 1 up */
+{
+    float q = clampf((s->now - fun.pouch_at) / POUCH_MS, 0, 1);
+    q = fun.pouch ? q : 1 - q;
+    return 1 - (1 - q) * (1 - q);
+}
+static float treat_rise(struct scene *s)                       /* 0 inside the pouch .. 1 peeking out */
+{
+    long long from = fun.shown_at > fun.pouch_at + (long long)POUCH_MS ? fun.shown_at : fun.pouch_at + (long long)POUCH_MS;
+    float q = clampf((s->now - from) / 350.0f, 0, 1);
+    return 1 - (1 - q) * (1 - q);
+}
+static float pouch_dy(struct scene *s) { return (1 - pouch_up(s)) * 0.3f * s->h; }
+static void pouch(struct scene *s, int open, int part)         /* part 0: the back of its mouth; 1: the bag in front */
+{
+    float w = s->w, h = s->h, x = POUCH_X * w, y = POUCH_Y * h + pouch_dy(s), bw = 0.085f * h;
+    if (part == 0) { if (open) d_rect(s, x - 0.85f * bw, y - 0.035f * h, x + 0.85f * bw, y + 0.01f * h, 0.02f * h, 0x3E2716, 255); return; }
+    d_rect(s, x - bw, y - 0.01f * h, x + bw, y + 0.14f * h, 0.045f * h, 0xB5835A, 255);              /* the bag */
+    d_rect(s, x - 0.75f * bw, y + 0.105f * h, x + 0.75f * bw, y + 0.135f * h, 0.015f * h, 0x9C6B45, 255);   /* its bottom's shade */
+    heart(s, x, y + 0.065f * h, 0.022f * h, 0xFF6F91);                                              /* a heart stitched on */
+    if (open) d_rect(s, x - 1.08f * bw, y - 0.02f * h, x + 1.08f * bw, y + 0.015f * h, 0.017f * h, 0xC99A6E, 255);   /* the lip, rolled out */
+    else {                                                                                          /* tied shut: neck, ribbon, puff */
+        d_rect(s, x - 0.45f * bw, y - 0.05f * h, x + 0.45f * bw, y + 0.005f * h, 0.012f * h, 0xA8774F, 255);
+        d_quad(s, x - 0.45f * bw, y - 0.045f * h, x - 0.9f * bw, y - 0.09f * h, x + 0.9f * bw, y - 0.09f * h, x + 0.45f * bw, y - 0.045f * h, 0xC99A6E, 255);
+        d_rect(s, x - 0.55f * bw, y - 0.03f * h, x + 0.55f * bw, y - 0.012f * h, 0.008f * h, 0xE05A7A, 255);
+        d_dot(s, x + 0.55f * bw, y - 0.021f * h, 0.012f * h, 0xE05A7A, 255);
+    }
+}
+/* a poop: three coils and a tip, popping up as it lands */
+static void poo(struct scene *s, float x, float y, float r, long long at)
+{
+    float q = clampf((s->now - at) / 300.0f, 0, 1), k = q < 1 ? 0.3f + 0.7f * q + 0.25f * sinf(q * 3.1416f) : 1;
+    zoom(x, y, k);
+    d_rect(s, x - r, y - 0.35f * r, x + r, y + 0.35f * r, 0.35f * r, 0x7B4A2A, 255);
+    d_rect(s, x - 0.72f * r, y - 0.85f * r, x + 0.72f * r, y - 0.2f * r, 0.32f * r, 0x8A552F, 255);
+    d_rect(s, x - 0.42f * r, y - 1.25f * r, x + 0.42f * r, y - 0.7f * r, 0.27f * r, 0x9A6236, 255);
+    d_tri(s, x - 0.15f * r, y - 1.15f * r, x + 0.22f * r, y - 1.15f * r, x + 0.12f * r, y - 1.6f * r, 0x9A6236, 255);
+    zoom_off();
+}
+/* poop bags: a roll in a dispenser at the left, under the hearts, while there is a poop; one is dragged onto a poop */
+#define BAGS_X 0.05f
+#define BAGS_Y 0.47f
+#define BAG_MS 400                                              /* bagged: wrapped and knotted */
+/* the trash can: slides up at the bottom left while a bagged poop waits for it; the bags are dragged into it */
+#define CAN_X 0.07f
+#define CAN_Y 0.80f                                             /* its rim */
+#define CAN_MS 400.0f
+#define TRASH_MS 450                                            /* a bag dropping in */
+static void can_watch(struct scene *s)
+{
+    int want = fun.carry || fun.lift || (s->now - fun.poo_gone_at < TRASH_MS + 300 && fun.poo_gone_at);
+    for (int i = 0; i < NPOO; i++) want |= fun.poo[i].out == 2;
+    if (want != fun.can) {
+        float was = clampf((s->now - fun.can_at) / CAN_MS, 0, 1);
+        fun.can = want; fun.can_at = s->now - (long long)((1 - was) * CAN_MS);
+    }
+}
+static float can_dy(struct scene *s)                           /* how far below its place: 0 up */
+{
+    float q = clampf((s->now - fun.can_at) / CAN_MS, 0, 1);
+    q = fun.can ? q : 1 - q;
+    return (1 - q) * (1 - q) * 0.3f * s->h + (1 - q) * 0.05f * s->h;
+}
+static int can_shown(struct scene *s) { return fun.can || s->now - fun.can_at < (long long)CAN_MS; }
+static void trash_can(struct scene *s)                          /* grey, a lid that flips up while a bag comes or drops in */
+{
+    if (!can_shown(s)) return;
+    float w = s->w, h = s->h, x = CAN_X * w, y = CAN_Y * h + can_dy(s), cw = 0.075f * h;
+    float nudge = s->now - fun.can_hint_at < 900 ? 0.12f * sinf((s->now - fun.can_hint_at) / 50.0f) * (1 - (s->now - fun.can_hint_at) / 900.0f) : 0;
+    int open = fun.carry || fun.lift || s->now - fun.poo_gone_at < TRASH_MS + 150;
+    ids(11, 20);
+    d_quad(s, x - cw, y, x + cw, y, x + 0.8f * cw, y + 0.19f * h, x - 0.8f * cw, y + 0.19f * h, 0x78909C, 255);   /* the can */
+    for (int i = -1; i <= 1; i++) d_seg(s, x + 0.45f * i * cw, y + 0.03f * h, x + 0.38f * i * cw, y + 0.165f * h, 0.012f * h, 0x607D8B, 255);   /* ribs */
+    float a = open ? -1.1f : nudge, c = cosf(a), sn = sinf(a), hx = x - 1.05f * cw, hy = y - 0.012f * h;   /* the lid, hinged at the left */
+    {
+        float lx = hx, ly = hy;
+        #define LX(px, py) (lx + (px) * c - (py) * sn)
+        #define LY(px, py) (ly + (px) * sn + (py) * c)
+        d_quad(s, LX(0, -0.012f * h), LY(0, -0.012f * h), LX(2.1f * cw, -0.012f * h), LY(2.1f * cw, -0.012f * h),
+               LX(2.1f * cw, 0.014f * h), LY(2.1f * cw, 0.014f * h), LX(0, 0.014f * h), LY(0, 0.014f * h), 0x90A4AE, 255);
+        d_quad(s, LX(0.85f * cw, -0.03f * h), LY(0.85f * cw, -0.03f * h), LX(1.25f * cw, -0.03f * h), LY(1.25f * cw, -0.03f * h),
+               LX(1.25f * cw, -0.01f * h), LY(1.25f * cw, -0.01f * h), LX(0.85f * cw, -0.01f * h), LY(0.85f * cw, -0.01f * h), 0x607D8B, 255);   /* its handle */
+        #undef LX
+        #undef LY
+    }
+}
+static void bag(struct scene *s, float x, float y, float r, float tie)   /* a green bag, its handles knotted as tie goes 0..1 */
+{
+    float ear = 0.5f * r * (1 - 0.6f * tie);
+    d_tri(s, x - 0.75f * r, y - 0.7f * r, x - 0.75f * r + ear, y - 0.7f * r - ear * (1 - tie), x - 0.15f * r * tie, y - 0.75f * r, 0x4CAF50, 255);
+    d_tri(s, x + 0.75f * r, y - 0.7f * r, x + 0.75f * r - ear, y - 0.7f * r - ear * (1 - tie), x + 0.15f * r * tie, y - 0.75f * r, 0x4CAF50, 255);
+    d_rect(s, x - 0.8f * r, y - 0.8f * r, x + 0.8f * r, y + 0.75f * r, 0.35f * r, 0x66BB6A, 255);
+    if (tie > 0.5f) d_dot(s, x, y - 0.9f * r, 0.18f * r, 0x388E3C, 255);   /* the knot */
+    d_dot(s, x, y + 0.05f * r, 0.16f * r, 0xC8E6C9, 200);      /* a paw print on it */
+    for (int i = -1; i <= 1; i++) d_dot(s, x + 0.2f * i * r, y - 0.2f * r - (i ? 0 : 0.05f * r), 0.07f * r, 0xC8E6C9, 200);
+}
+static void bags(struct scene *s)                               /* the dispenser, and a bag carried */
+{
+    float w = s->w, h = s->h, x = BAGS_X * w, y = BAGS_Y * h, r = 0.04f * h;
+    trash_can(s);
+    ids(648, 660);
+    if (poo_count() || fun.bag_held) {
+        float nudge = s->now - fun.hint_at < 900 ? 0.15f * sinf((s->now - fun.hint_at) / 50.0f) * (1 - (s->now - fun.hint_at) / 900.0f) : 0;
+        float c = cosf(nudge), sn = sinf(nudge);
+        /* an upright holder as on a leash: a clip ring on top, a window on the green roll, a bag's tab out of the bottom */
+        d_arc(s, RX(0, -1.55f * r), RY(0, -1.55f * r), 0.32f * r, 0.12f * r, 0, 6.2832f, 0x9E9E9E, 255);
+        d_quad(s, RX(-0.7f * r, -1.25f * r), RY(-0.7f * r, -1.25f * r), RX(0.7f * r, -1.25f * r), RY(0.7f * r, -1.25f * r),
+               RX(0.7f * r, 1.1f * r), RY(0.7f * r, 1.1f * r), RX(-0.7f * r, 1.1f * r), RY(-0.7f * r, 1.1f * r), 0x2E7D32, 255);
+        d_dot(s, RX(0, -1.25f * r), RY(0, -1.25f * r), 0.7f * r, 0x2E7D32, 255);
+        d_dot(s, RX(0, 1.1f * r), RY(0, 1.1f * r), 0.7f * r, 0x2E7D32, 255);
+        d_quad(s, RX(-0.38f * r, -0.8f * r), RY(-0.38f * r, -0.8f * r), RX(0.38f * r, -0.8f * r), RY(0.38f * r, -0.8f * r),
+               RX(0.38f * r, 0.6f * r), RY(0.38f * r, 0.6f * r), RX(-0.38f * r, 0.6f * r), RY(-0.38f * r, 0.6f * r), 0x81C784, 255);   /* the roll */
+        for (int i = 0; i < 3; i++) d_seg(s, RX(-0.38f * r, (-0.45f + 0.4f * i) * r), RY(-0.38f * r, (-0.45f + 0.4f * i) * r),
+                                          RX(0.38f * r, (-0.45f + 0.4f * i) * r), RY(0.38f * r, (-0.45f + 0.4f * i) * r), 0.05f * r, 0x4CAF50, 255);
+        if (!fun.bag_held && !fun.armed) {                      /* the tab, flapping a little */
+            float f = 0.12f * r * sinf(s->now / 300.0f);
+            d_quad(s, RX(-0.35f * r, 1.6f * r), RY(-0.35f * r, 1.6f * r), RX(0.35f * r, 1.6f * r), RY(0.35f * r, 1.6f * r),
+                   RX(0.45f * r + f, 2.5f * r), RY(0.45f * r + f, 2.5f * r), RX(-0.45f * r + f, 2.5f * r), RY(-0.45f * r + f, 2.5f * r), 0x81C784, 255);
+        }
+    }
+    ids(21, 30);
+    if (fun.armed && !fun.bag_held) bag(s, x, y + 2.6f * r - 0.15f * r * fabsf(sinf(s->now / 250.0f)), 1.1f * r, 0);   /* tapped out: waiting for a poop */
+    if (fun.bag_held) bag(s, fun.bx, fun.by, 1.3f * r, 0);
+    else if (fun.carry) bag(s, fun.bx, fun.by, 1.35f * 0.045f / 0.04f * r, 1);   /* a bagged poop, on its way to the can */
+}
+static void poos(struct scene *s)                              /* the poops, their smell, flies on old ones, the last one bagged */
+{
+    float h = s->h, r = 0.045f * h;
+    ids(66, 100);
+    for (int i = 0; i < NPOO; i++) {
+        if (!fun.poo[i].out || fun.carry == i + 1) continue;
+        float x, y; poo_at(s, i, &x, &y);
+        if (fun.poo[i].out == 2) {                              /* bagged: wrapped and knotted, waiting for the can (tapped: lifted, bobbing) */
+            float lift = fun.lift == i + 1 ? 0.5f * r + 0.25f * r * fabsf(sinf(s->now / 250.0f)) : 0;
+            bag(s, x, y - 0.6f * r - lift, 1.35f * r, clampf((s->now - fun.poo[i].at) / (float)BAG_MS, 0, 1));
+            continue;
+        }
+        poo(s, x, y, r, fun.poo[i].at);
+        for (int j = 0; j < 2; j++) {                           /* two wavy green lines rising off it */
+            float p = fmodf(s->now / 1600.0f + j * 0.5f + i * 0.3f, 1), bx = x + (j ? 0.5f : -0.5f) * r, by = y - 1.7f * r - p * 1.6f * r;
+            int a = (int)(170 * (p < 0.2f ? p / 0.2f : 1 - (p - 0.2f) / 0.8f));
+            for (int k = 0; k < 3; k++) {
+                float y0 = by - k * 0.5f * r, y1 = y0 - 0.5f * r, x0 = bx + (k % 2 ? 0.18f : -0.18f) * r, x1 = bx + (k % 2 ? -0.18f : 0.18f) * r;
+                d_seg(s, x0, y0, x1, y1, 0.09f * r, 0x9CCC65, a);
+            }
+        }
+    }
+    ids(42, 60);
+    for (int i = 0; i < NPOO; i++) {                            /* left a minute: a fly buzzing round it */
+        if (fun.poo[i].out != 1 || s->now - fun.poo[i].at < 60000) continue;
+        float x, y; poo_at(s, i, &x, &y);
+        float a = s->now / 260.0f + i * 2.1f, fx = x + 1.3f * r * cosf(a), fy = y - 1.3f * r + 0.6f * r * sinf(a * 1.7f);
+        d_dot(s, fx, fy, 0.16f * r, 0x222222, 255);
+        d_dot(s, fx + 0.1f * r, fy - 0.2f * r, 0.13f * r, 0xCFE3F5, 200);
+    }
+    if (fun.poo_gone_at && s->now - fun.poo_gone_at < TRASH_MS) {   /* into the can: dropping in under its rim (the can drawn after) */
+        float q = (s->now - fun.poo_gone_at) / (float)TRASH_MS, x = CAN_X * s->w, y = CAN_Y * h + can_dy(s) - 0.08f * h + q * q * 0.2f * h;
+        bag(s, x, y, 1.2f * r * (1 - 0.3f * q), 1);
+        sparkle(s, x + 0.08f * h, CAN_Y * h - 0.06f * h - q * 0.06f * h, 0.02f * h * (1 - q), 0xFFE082);
+    }
+}
 /* the face's own play on top: a mouth, words, the game, the treat */
-static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float cx, float cy, uint32_t c)
+static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float cx, float cy, uint32_t c, float dt)
 {
     float w = s->w, h = s->h, my = 0.70f * h, tt = (float)(s->now - fun.mood_at);
     ids(450, 520);
     switch (fm) {
     case F_SMILE: case F_WINK_L: case F_WINK_R: case F_HEARTS: case F_WAKE: case F_CONTENT:
+        if (fm == F_WAKE && bedtime) { o_mouth(s, cx, my - 0.01f * h, 0.012f * w, c); break; }   /* woken at night: a groggy "o", no smile */
         d_arc(s, cx, my - 0.06f * h, 0.05f * w, 0.012f * w, 0.55f, 2.6f, c, 255);
         break;
     case F_WAVE:                                                /* a big smile and rosy cheeks for her */
         open_mouth(s, cx, my - 0.02f * h, 0.045f * w, 1, c);
         d_dot(s, cx - 0.12f * w, my - 0.06f * h, 0.026f * h, 0xFF7C96, 150);
         d_dot(s, cx + 0.12f * w, my - 0.06f * h, 0.026f * h, 0xFF7C96, 150);
+        break;
+    case F_YUCK:                                                /* a wobbly "bleh", tongue out */
+        d_dot(s, cx + 0.012f * w, my + 0.03f * h, 0.018f * h, 0xFF7C96, 255);   /* (the tongue under the line) */
+        zigzag(s, cx - 0.04f * w, my, 0.02f * w, -0.004f * h, 0.012f * h, 4, 0.008f * w, c);
         break;
     case F_GRUMPY:                                              /* startled "o", then a pout */
         if (tt < 380) o_mouth(s, cx, my, 0.02f * w, c);
@@ -377,24 +658,65 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
     }
     case F_WHISTLE:                                             /* a little "o", notes floating up from it */
         o_mouth(s, cx + 0.008f * w, my, 0.010f * w, c);
-        for (int i = 0; i < 3; i++) {
-            float q = fmodf(tt / 1500 + i / 3.0f, 1), x = cx + 0.04f * w + q * 0.17f * w, y = my - 0.03f * h - q * 0.28f * h + 0.02f * h * sinf(q * 9);
-            int a = (int)(255 * (q < 0.15f ? q / 0.15f : 1 - (q - 0.15f) / 0.85f));
-            d_dot(s, x, y, 0.014f * h, 0xF6D58E, a);
-            d_seg(s, x + 0.012f * h, y, x + 0.012f * h, y - 0.055f * h, 0.006f * h, 0xF6D58E, a);
-            d_seg(s, x + 0.012f * h, y - 0.055f * h, x + 0.032f * h, y - 0.035f * h, 0.006f * h, 0xF6D58E, a);
-        }
+        notes(s, cx + 0.04f * w, my - 0.03f * h, tt, 3, 1, 0xF6D58E);
         break;
+    case F_SING:                                                /* singing along: the mouth with the beat, notes both ways */
+        open_mouth(s, cx, my - 0.02f * h, (0.022f + 0.018f * fabsf(sinf(tt / 250))) * w, 0, c);
+        notes(s, cx + 0.06f * w, my - 0.05f * h, tt, 2, 1, 0xF6D58E);
+        notes(s, cx - 0.06f * w, my - 0.05f * h, tt + 700, 2, -1, 0x9FD8FF);
+        break;
+    case F_CURIOUS: o_mouth(s, cx + 0.015f * w, my, 0.012f * w, c); break;
+    case F_SHY:                                                 /* a small smile, pink cheeks */
+        d_arc(s, cx, my - 0.04f * h, 0.03f * w, 0.009f * w, 0.7f, 2.45f, c, 255);
+        d_dot(s, cx - 0.12f * w, my - 0.07f * h, 0.03f * h, 0xFF7C96, 170);
+        d_dot(s, cx + 0.12f * w, my - 0.07f * h, 0.03f * h, 0xFF7C96, 170);
+        break;
+    case F_HICCUP: {                                            /* "hic": a little "o" and a bubble up with each */
+        float ph = fmodf(tt, 700) / 700;
+        if (ph < 0.25f) o_mouth(s, cx, my, 0.012f * w, c);
+        else d_rect(s, cx - 0.02f * w, my - 0.004f * h, cx + 0.02f * w, my + 0.004f * h, 0.004f * h, c, 255);
+        d_arc(s, cx + 0.05f * w, my - 0.04f * h - 0.15f * h * ph, 0.012f * h * (1 + ph), 0.003f * h, 0, 6.2832f, 0xBFE6FF, (int)(255 * (1 - ph)));
+        break;
+    }
     case F_DOZE: if (tt >= 2400) o_mouth(s, cx, my, 0.018f * w, c); break;
+    case F_PET: {                                               /* petted: a content little smile, pink cheeks, purring */
+        d_arc(s, cx - 0.018f * w, my - 0.035f * h, 0.018f * w, 0.008f * w, 0.4f, 2.74f, c, 255);
+        d_arc(s, cx + 0.018f * w, my - 0.035f * h, 0.018f * w, 0.008f * w, 0.4f, 2.74f, c, 255);
+        d_dot(s, cx - 0.12f * w, my - 0.07f * h, 0.03f * h, 0xFF7C96, 160);
+        d_dot(s, cx + 0.12f * w, my - 0.07f * h, 0.03f * h, 0xFF7C96, 160);
+        for (int e = -1; e <= 1; e += 2)                        /* the purr: short wavy lines at its cheeks, trembling */
+            for (int i = 0; i < 3; i++) {
+                float x0 = cx + e * (0.2f + 0.02f * i) * w, y0 = my - 0.08f * h + i * 0.025f * h + 0.003f * h * sinf(s->now / 25.0f + i);
+                d_seg(s, x0, y0, x0 + e * 0.018f * w, y0 - 0.008f * h, 0.004f * w, gfx_scale(c, 0.6f), 255);
+            }
+        break;
+    }
+    case F_BATH: open_mouth(s, cx, my - 0.02f * h - 0.006f * h * fabsf(sinf(tt / 90)), 0.035f * w, 1, c); break;   /* scrubbed: giggling */
+    case F_SIGH: {                                              /* a sigh: a little "o", a puff drifting off */
+        float q = clampf(tt / 1800, 0, 1);
+        o_mouth(s, cx, my, 0.012f * w, c);
+        d_dot(s, cx + 0.05f * w + 0.08f * w * q, my - 0.02f * h - 0.05f * h * q, 0.02f * h * (0.5f + q), 0xB0BEC5, (int)(180 * (1 - q)));
+        break;
+    }
     default: break;
     }
-    if (hungry(bedtime) && fm == F_NONE && !fun.pw_on && !sleepy && !fun.game_at && s->now % 7000 < 900) {   /* hungry: licking its lips */
-        float q = (float)(s->now % 7000) / 900;
-        d_rect(s, cx - 0.03f * w, my - 0.005f * h, cx + 0.03f * w, my + 0.005f * h, 0.005f * h, c, 255);
-        d_dot(s, cx + 0.02f * w * sinf(q * 6.2832f), my + 0.012f * h, 0.014f * h, 0xFF7C96, 255);
+    /* with no mood of its own, ONE resting mouth, the first that holds: poorly, a princess passing, the music, hungry.
+     * Each was drawn by itself before and two could stack (a lick over the music's smile) */
+    if (fm == F_NONE && !sleepy) {
+        if (fun.sick) {                                         /* poorly: a wobbly mouth */
+            zigzag(s, cx - 0.04f * w, my, 0.02f * w, -0.002f * h, 0.008f * h, 4, 0.006f * w, c);
+        } else if (fun.pw_on && !fun.pw_dance) {                /* a princess passing: a round "ooooh" */
+            o_mouth(s, cx, my, 0.026f * w, c);
+        } else if (fun.groove) {                                /* grooving: a smile, notes drifting up beside it */
+            if (fun.groove == G_BANG) open_mouth(s, cx, my - 0.02f * h, 0.03f * w, 0, c);
+            else d_arc(s, cx, my - 0.06f * h, 0.05f * w, 0.012f * w, 0.55f, 2.6f, c, 255);
+            notes(s, cx + (fun.groove % 2 ? 0.22f : -0.22f) * w, cy - 0.05f * h, (float)(s->now % 600000), 2, fun.groove % 2 ? 1 : -1, 0xF6D58E);
+        } else if (hungry(bedtime) && !fun.game_at && s->now % 7000 < 900) {   /* hungry: licking its lips */
+            float q = (float)(s->now % 7000) / 900;
+            d_rect(s, cx - 0.03f * w, my - 0.005f * h, cx + 0.03f * w, my + 0.005f * h, 0.005f * h, c, 255);
+            d_dot(s, cx + 0.02f * w * sinf(q * 6.2832f), my + 0.012f * h, 0.014f * h, 0xFF7C96, 255);
+        }
     }
-    if (fun.pw_on && fm == F_NONE && !sleepy)                  /* a princess passing: a round "ooooh" mouth */
-        o_mouth(s, cx, my, 0.026f * w, c);
     if (fun.game_at) {                                      /* the catch game: what falls, and what was caught */
         int kind = game_kind(th);
         for (int i = 0; i < NGAME; i++) {
@@ -420,36 +742,66 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
         if (fav_treat(k) && s->now >= fun.until && !bedtime) mood(s, F_CHEER, 1200);   /* its favourite: a happy wiggle */
     }
     ids(520, 560);
-    if (!bedtime && !fun.game_at) {                             /* the tummy: four hearts down the top left, the top one first to go */
-        int n = (int)ceilf(fun.full * 4 - 0.01f);
-        float pulse = s->now < fun.meter_until ? 1 + 0.15f * fabsf(sinf((s->now - fun.meter_until) / 160.0f)) : 1;   /* just fed: they beat */
-        for (int i = 0; i < 4; i++) {
-            int lit = 3 - i < n;
-            heart(s, 0.035f * w, (0.09f + 0.075f * i) * h, 0.022f * h * (lit ? pulse : 1), lit ? 0xFF6F91 : 0x3A3F48);
+    /* the tummy (four hearts down the top left, the top one first to go) and how happy it is (four little faces):
+     * only while they want attention, sliding in from the left edge and back out.  Hearts: hungry, a snack asked for,
+     * just fed or refused; faces: sad, or one just lit or gone.  A tap at the top left still asks for a snack */
+    {
+        int want_h = !bedtime && !fun.game_at && (fun.wants || s->now < fun.offer_until || s->now < fun.meter_until + 2500);
+        int want_f = !bedtime && !fun.game_at && care_attention(s);
+        float k = fminf(1, (float)dt / 220.0f);
+        fun.hearts_q += ((want_h ? 1 : 0) - fun.hearts_q) * k; fun.happy_q += ((want_f ? 1 : 0) - fun.happy_q) * k;
+        if (fun.hearts_q < 0.01f) fun.hearts_q = 0;
+        if (fun.happy_q < 0.01f) fun.happy_q = 0;
+        float hx = 0.035f * w - (1 - fun.hearts_q) * 0.09f * w;
+        float fx = (want_h || fun.hearts_q > 0 ? 0.035f * w + 0.06f * h : 0.035f * w) - (1 - fun.happy_q) * 0.12f * w;
+        if (fun.hearts_q > 0) {
+            int n = (int)ceilf(fun.full * 4 - 0.01f);
+            float pulse = s->now < fun.meter_until ? 1 + 0.15f * fabsf(sinf((s->now - fun.meter_until) / 160.0f)) : 1;   /* just fed: they beat */
+            for (int i = 0; i < 4; i++) {
+                int lit = 3 - i < n;
+                heart(s, hx, (0.09f + 0.075f * i) * h, 0.022f * h * (lit ? pulse : 1), lit ? 0xFF6F91 : 0x3A3F48);
+            }
         }
+        if (fun.happy_q > 0) care_meter(s, fx);
     }
-    if (!fun.treat_held && treat_out(s, bedtime) && fav_treat(fun.treat_kind)) {   /* the favourite: twinkling */
+    if (!fun.treat_held && !fun.sick && treat_out(s, bedtime) && fav_treat(fun.treat_kind)) {   /* the favourite: twinkling */
         float tw = 0.6f + 0.4f * fabsf(sinf(s->now / 500.0f));
-        sparkle(s, 0.64f * w + 0.06f * h, 0.82f * h, 0.014f * h * tw, 0xFFE082);
-        sparkle(s, 0.64f * w - 0.055f * h, 0.9f * h, 0.011f * h * (1.6f - tw), 0xFFE082);
+        float rise = treat_rise(s);
+        sparkle(s, POUCH_X * w - 0.075f * h, (POUCH_Y - 0.10f) * h, 0.014f * h * tw * rise, 0xFFE082);
+        sparkle(s, POUCH_X * w + 0.07f * h, (POUCH_Y - 0.13f) * h, 0.011f * h * (1.6f - tw) * rise, 0xFFE082);
     }
     ids(660, 720);
-    if (fun.treat_held) treat(s, fun.treat_kind, fun.tx, fun.ty);
-    else if (treat_out(s, bedtime)) {                       /* popping up from below the screen's edge, then bobbing */
-        float q = clampf((s->now - fun.shown_at) / 350.0f, 0, 1), ty = 0.87f * h + (1 - q) * (1 - q) * 0.2f * h;
-        treat(s, fun.treat_kind, 0.64f * w, ty - 0.008f * h * fabsf(sinf(s->now / 400.0f)));
+    pouch_watch(s, pouch_wanted(s, bedtime));
+    if (fun.pouch || s->now - fun.pouch_at < (long long)POUCH_MS) {   /* the pouch: a treat popping up out of it, then bobbing */
+        int item = pouch_item(s, bedtime), out = fun.treat_held || fun.sponge_held || fun.sponge_armed || s->now < fun.auto_until;
+        int peek = fun.pouch && !out && (item == PI_SPONGE || treat_out(s, bedtime));
+        pouch(s, peek || out, 0);
+        float py = (POUCH_Y + 0.05f - 0.11f * treat_rise(s)) * h + pouch_dy(s) - 0.008f * h * fabsf(sinf(s->now / 400.0f));
+        if (peek && item == PI_MED) medicine(s, POUCH_X * w, py, 0.045f * h);   /* one thing at a time, in turn */
+        else if (peek && item == PI_SPONGE) sponge_draw(s, POUCH_X * w, py, 0.04f * h);
+        else if (peek) treat(s, fun.treat_kind, POUCH_X * w, py);
+        pouch(s, peek || out, 1);
     }
+    if (fun.treat_held && fun.sick) medicine(s, fun.tx, fun.ty, 0.045f * h);
+    else if (fun.treat_held) treat(s, fun.treat_kind, fun.tx, fun.ty);
+    if (fun.armed && (s->now - fun.armed_at > 15000 || !poo_count())) fun.armed = 0;   /* a tap's bag or lift: let go after a while */
+    if (fun.lift && (s->now - fun.armed_at > 15000 || fun.poo[fun.lift - 1].out != 2)) fun.lift = 0;
+    can_watch(s);
+    poos(s);
+    bags(s);
     if (sleepy) {                                           /* asleep: a snore with every breath, z's drifting up from it */
         float p = fmodf((float)s->now, BREATH_MS) / BREATH_MS, out = p < 0.45f ? 0 : sinf((p - 0.45f) / 0.55f * 3.1416f);
         float r = 0.010f * w + 0.016f * w * out * (1 + 0.12f * sinf(s->now / 30.0f));   /* the rattle as it opens */
         float y = my + sleep_breath(s) * 0.008f * h;
-        if (out > 0.05f) o_mouth(s, cx, y, r, gfx_scale(c, 0.9f));
+        if (s->now < fun.night_smile_until) d_arc(s, cx, y - 0.05f * h, 0.035f * w, 0.009f * w, 0.6f, 2.54f, gfx_scale(c, 0.9f), 255);   /* kissed goodnight */
+        else if (out > 0.05f) o_mouth(s, cx, y, r, gfx_scale(c, 0.9f));
         else d_rect(s, cx - 0.012f * w, y - 0.004f * h, cx + 0.012f * w, y + 0.004f * h, 0.004f * h, gfx_scale(c, 0.9f), 255);
         for (int i = 0; i < 3; i++) {                       /* three z's, each its own way up, growing and fading */
             float q = fmodf(p + i / 3.0f, 1), sz = (0.025f + 0.035f * q) * h;
             z_letter(s, cx + 0.07f * w + q * 0.36f * w, y - 0.03f * h - q * 0.40f * h, sz, gfx_scale(DIM, 0.9f), (int)(255 * (q < 0.15f ? q / 0.15f : 1 - (q - 0.15f) / 0.85f)));
         }
     }
+    care_draw(s, bedtime, sleepy, cx, cy, c);
 }
 
 static void clock_text(struct scene *s, char *out, size_t n)
@@ -467,16 +819,18 @@ static int eyes(struct scene *s, int m, float dt)
     int blinks = 1, moving = 0;
     float lv = s->level / 100.0f;
     struct tm now_tm; face_tm(&now_tm);
-    int week, left, th = theme(&now_tm, &week, &left), idle = m == M_IDLE, sleepy = idle && sleepy_hour(&now_tm), deco = dresses(m);
-    int bedtime = sleepy_hour(&now_tm);                         /* no treats at night, even woken by a tap */
+    care_morning(s, sleepy_hour(&now_tm), now_tm.tm_hour * 60 + now_tm.tm_min);   /* (the blanket off in the morning) */
+    int night = sleepy_hour(&now_tm) || fun.tucked;             /* tucked in early: night for it already */
+    int week, left, th = theme(&now_tm, &week, &left), idle = m == M_IDLE, sleepy = idle && night, deco = dresses(m);
+    int bedtime = night;                                        /* no treats at night, even woken by a tap */
     if (bedtime) fun.treat_held = 0;
-    if (!idle) { fun.follow = 0; fun.treat_held = 0; fun.game_at = 0; }
+    if (!idle) { fun.follow = 0; fun.treat_held = 0; fun.game_at = 0; fun.bag_held = 0; fun.carry = 0; fun.armed = 0; fun.lift = 0; }
     moving |= princess_update(s, idle && !fun.game_at);         /* a princess visiting, out of the magic door */
     door_update(s, idle && !bedtime && !fun.game_at);
     if (fun.door_open_at || (fun.door_side && s->now - fun.door_at < 600)) moving = 1;
     persona(s, m, &now_tm, bedtime, sleepy);
     int fm = idle && s->now < fun.until ? fun.mood : F_NONE, hearts = fm == F_HEARTS;
-    if (fm != F_NONE || fun.pw_on) sleepy = 0;                  /* woken by a finger, awake to watch her pass */
+    if (fm != F_NONE || (fun.pw_on && !fun.pw_night)) sleepy = 0;   /* woken by a finger, awake to watch her pass (not her goodnight) */
     switch (m) {
     case M_LISTEN: ew = 1.06f; lh = rh = 1.1f + 0.15f * lv; col = CYAN; break;
     case M_THINK:
@@ -506,8 +860,17 @@ static int eyes(struct scene *s, int m, float dt)
         else if (th == T_PATRICK) col = 0xA5F2B4;
         else if (th == T_THANKS) col = 0xFFE3B8;
     }
+    if (idle && !sleepy && fun.sick) {                          /* poorly: pale, the lids low */
+        col = 0xCFE8C8; k *= 0.9f;
+        if (fm == F_NONE) { lh = rh = 0.62f; gy += 0.035f; }
+    } else if (idle && !sleepy && fm == F_NONE && fun.happy < 0.3f) { lh *= 0.88f; rh *= 0.88f; gy += 0.015f; }   /* sad: a little low */
     float tt = (float)(s->now - fun.mood_at);
     switch (fm) {
+    case F_PET:                                                 /* petted: eyes shut happy, leaning into the finger, purring */
+        gx = clampf((fun.fx - w / 2) / w * 0.15f, -0.06f, 0.06f); gy = -0.015f + 0.003f * sinf(t / 18); moving = 1;
+        break;
+    case F_BATH: gy = -0.01f + 0.01f * sinf(tt / 120); moving = 1; break;   /* (eyes: squeezed shut, drawn below) */
+    case F_SIGH: { float q = sinf(clampf(tt / 1800, 0, 1) * 3.1416f); lh = rh = 1 - 0.5f * q; gy = 0.03f * q; moving = 1; break; }
     case F_WINK_L: lh = 0.07f; rh = 1; moving = 1; break;
     case F_WINK_R: rh = 0.07f; lh = 1; moving = 1; break;
     case F_SMILE: lh = rh = 0.5f; gy -= 0.02f; moving = 1; break;
@@ -532,6 +895,24 @@ static int eyes(struct scene *s, int m, float dt)
         else { lh = rh = 0.42f; gy = 0.02f; }                   /* then cross: narrowed, the brows down (drawn below) */
         moving = 1;
         break;
+    case F_YUCK: {                                              /* squinting down at the mess, a shudder */
+        lh = rh = 0.38f; gy = 0.05f; moving = 1;
+        for (int i = 0; i < NPOO; i++) if (fun.poo[i].out) { float px, py; poo_at(s, i, &px, &py); gx = clampf((px - w / 2) / w * 0.3f, -0.11f, 0.11f); break; }
+        gx += 0.008f * sinf(tt / 45);
+        break;
+    }
+    case F_CURIOUS: {                                           /* a tilt of the head: one eye wide, one narrowed, looking aside */
+        float q = clampf(tt / 250, 0, 1), side = (fun.mood_at / 7) % 2 ? 1 : -1;
+        lh = 1 + 0.2f * q * side; rh = 1 - 0.2f * q * side; gx = 0.05f * q * side; gy = -0.03f * q; moving = 1;
+        break;
+    }
+    case F_SHY: lh = rh = 0.6f; gy = 0.06f; gx = -0.05f + 0.01f * sinf(tt / 300); moving = 1; break;   /* eyes down, aside: blushing */
+    case F_HICCUP: {                                            /* a jump every 0.7 s */
+        float ph = fmodf(tt, 700) / 700, j = ph < 0.18f ? sinf(ph / 0.18f * 3.1416f) : 0;
+        gy = -0.05f * j; lh = rh = 1 + 0.25f * j; moving = 1;
+        break;
+    }
+    case F_SING: lh = rh = 0.55f; gy = -0.03f * fabsf(sinf(tt / 250)); gx = 0.02f * sinf(tt / 500); moving = 1; break;
     case F_FULL: lh = rh = 0.12f; gx = -0.09f + 0.015f * sinf(tt / 70); gy = 0.01f; moving = 1; break;   /* full: turns away from it */
     case F_BURP: lh = rh = 0.45f; gy = -0.025f * sinf(clampf(tt / 300, 0, 1) * 3.1416f); moving = 1; break;
     case F_STRETCH:
@@ -560,27 +941,35 @@ static int eyes(struct scene *s, int m, float dt)
     int morning = idle && !bedtime && mins >= 6 * 60 + 30 && mins < 10 * 60, lull = idle && !bedtime && mins >= 13 * 60 + 30 && mins < 15 * 60 + 30;
     if (fm == F_NONE && morning) { ew *= 1.04f; lh *= 1.06f; rh *= 1.06f; }
     if (fm == F_NONE && lull) { lh *= 0.82f; rh *= 0.82f; gy += 0.01f; }
-    int held = fm == F_WAVE || fm == F_CONTENT || fm == F_GRUMPY || fm == F_TICKLE || fm == F_DIZZY || fm == F_CROSS || fm == F_SNEEZE || fm == F_FULL || fm == F_LOOK || fm == F_DOZE ||
+    int held = fm == F_WAVE || fm == F_CONTENT || fm == F_GRUMPY || fm == F_TICKLE || fm == F_DIZZY || fm == F_CROSS || fm == F_SNEEZE || fm == F_FULL || fm == F_YUCK || fm == F_CURIOUS || fm == F_SHY || fm == F_SING || fm == F_PET || fm == F_BATH || fm == F_SIGH || fm == F_LOOK || fm == F_DOZE ||
                fm == F_YAWN || fm == F_STRETCH || fm == F_NOD;
     if (fun.follow && idle && !held) {                          /* a finger (or the treat in it): the eyes follow */
         gx = clampf((fun.fx - w / 2) / w * 0.3f, -0.11f, 0.11f); gy = clampf((fun.fy - 0.43f * h) / h * 0.3f, -0.07f, 0.07f);
     }
-    int groove = idle && !sleepy && s->music && s->mstate == 1 && fm == F_NONE && !fun.follow && !fun.pw_on;
-    if (groove) {                                               /* music playing: the eyes bop to it (no beat from hassmic: 120 a minute) */
+    int groove = idle && !sleepy && s->music && s->mstate == 1 && fm == F_NONE && !fun.follow && (!fun.pw_on || fun.pw_dance) && !fun.sick;
+    fun.groove = groove ? 1 + (int)((s->now / 8000 + fun.groove_seed) % (G_COUNT - 1)) : G_NONE;
+    if (groove) {                                               /* music playing: the eyes move to it (no beat from hassmic: 120 a
+                                                                 * minute), a new way every 8 s */
         float b = t * 3.1416f / 500;
-        gy = -0.045f * fabsf(sinf(b)); gx = 0.03f * sinf(b / 2);
+        switch (fun.groove) {
+        case G_BOP: gy = -0.045f * fabsf(sinf(b)); gx = 0.03f * sinf(b / 2); break;
+        case G_SWAY: gx = 0.07f * sinf(b / 2); gy = -0.015f * fabsf(sinf(b)); break;
+        case G_TILT: lh = 1 + 0.18f * sinf(b / 2); rh = 1 - 0.18f * sinf(b / 2); gx = 0.025f * sinf(b / 2); gy = -0.02f * fabsf(sinf(b)); break;
+        case G_BLISS: gy = -0.02f - 0.025f * fabsf(sinf(b)); gx = 0.02f * sinf(b / 2); break;   /* (eyes: happy arcs) */
+        case G_BANG: gy = -0.05f * fabsf(sinf(2 * b)); lh = rh = 0.8f; break;
+        }
         moving = 1;
     }
     if ((m == M_IDLE || m == M_SETUP) && !fun.follow && !held && !sleepy && !groove) {   /* glancing about now and then (not asleep) */
         if (s->now >= s->face.sacc_at) {
             int centre = frand(s) < 0.35f;
             s->face.sgx = centre ? 0 : (frand(s) - 0.5f) * 0.14f; s->face.sgy = centre ? 0 : (frand(s) - 0.5f) * 0.1f;
-            if (idle && hungry(bedtime) && frand(s) < 0.55f) { s->face.sgx = 0.07f; s->face.sgy = 0.06f; }   /* hungry: eyeing the treat */
+            if (idle && hungry(bedtime) && frand(s) < 0.55f) { s->face.sgx = 0.1f; s->face.sgy = 0.07f; }   /* hungry: eyeing the pouch */
             s->face.sacc_at = s->now + (m == M_SETUP ? 900 : 1800) + (long long)(frand(s) * (m == M_SETUP ? 1200 : 4200));
         }
         gx += s->face.sgx; gy += s->face.sgy;
     }
-    if (fun.pw_on && idle && !held && !fun.follow) {            /* a princess passing: wide eyes follow her, an "ooooh" */
+    if (fun.pw_on && idle && !held && !fun.follow && !fun.pw_dance && !fun.pw_night) {   /* a princess passing: wide eyes follow her, an "ooooh" */
         gx = clampf((fun.pw_x - 0.5f) * 0.3f, -0.11f, 0.11f); gy = 0.06f;
         if (fm == F_NONE) { ew = 1.15f; lh = rh = 0.5f; }
         moving = 1;
@@ -624,8 +1013,20 @@ static int eyes(struct scene *s, int m, float dt)
         moving = 1;
     }
     if (deco && !bedtime) {                                     /* behind the eyes (at night: none of it, even woken) */
+        /* the pet's things out on a side: that side's picture steps aside into its corner (eased), back once clear */
+        int mins = now_tm.tm_hour * 60 + now_tm.tm_min;
+        float tl = idle && (poo_count() || fun.bag_held || fun.poo[0].out || fun.poo[1].out || can_shown(s)) ? 1 : 0;
+        fun.moon_up = moon_shown(s, mins, sleepy_hour(&now_tm));
+        float tr = 0;                                           /* (the right side: only what flies, fireworks; it stays) */
+        float k = fminf(1, dt / 320.0f);
+        fun.aside_l += (tl - fun.aside_l) * k; fun.aside_r += (tr - fun.aside_r) * k;
+        if (fabsf(tl - fun.aside_l) > 0.01f || fabsf(tr - fun.aside_r) > 0.01f) moving = 1;
+        else { fun.aside_l = tl; fun.aside_r = tr; }
         ids(100, 200); if (!fun.game_at) particles(s, th);
+        if (fun.aside_l > 0.001f || fun.aside_r > 0.001f) { aside_measure(w); decor(s, th, week, left); }   /* (a dry run: its size) */
+        aside(w, h, fun.aside_l, fun.aside_r);
         ids(200, 420); decor(s, th, week, left);
+        aside_off();
     }
     float EW = 0.135f * w, EH = 0.38f * h, cy = 0.43f * h + f->gy.v * h, sep = 0.165f * w * fun.sep, cx = w / 2 + f->gx.v * w;
     for (int e = 0; e < 2; e++) {
@@ -636,7 +1037,14 @@ static int eyes(struct scene *s, int m, float dt)
             d_arc(s, ex, ly, r, 0.03f * h, 0.45f, 2.69f, c, 255);
             continue;
         }
-        if ((fm == F_WAVE || fm == F_CONTENT) && idle) {   /* happy: shut in upturned arcs */
+        if (fm == F_BATH && idle) {     /* scrubbed: squeezed shut, > < */
+            float r = 0.3f * EW, in = e ? -1 : 1;
+            ids(640 + 4 * e, 644 + 4 * e);
+            d_seg(s, ex - in * r, cy - 0.6f * r, ex + in * r, cy, 0.03f * h, c, 255);
+            d_seg(s, ex + in * r, cy, ex - in * r, cy + 0.6f * r, 0.03f * h, c, 255);
+            continue;
+        }
+        if (((fm == F_WAVE || fm == F_CONTENT || fm == F_PET) && idle) || fun.groove == G_BLISS) {   /* happy: shut in upturned arcs */
             float r = 0.40f * EW;
             ids(640 + 4 * e, 644 + 4 * e);
             d_arc(s, ex, cy + 0.35f * r, r, 0.032f * h, 3.75f, 5.67f, c, 255);
@@ -660,21 +1068,40 @@ static int eyes(struct scene *s, int m, float dt)
     }
     if (deco && !bedtime) { ids(420, 450); wear(s, th, cx, cy, sep, cy - EH / 2); }   /* asleep: no hat */
     if (idle) {
-        play(s, th, fm, sleepy, bedtime, cx, cy, c);
-        if (s->now < fun.end_until || fun.treat_held || s->now - fun.shown_at < 400) moving = 1;
+        play(s, th, fm, sleepy, bedtime, cx, cy, c, dt);
+        if (s->now < fun.end_until || fun.treat_held || s->now - fun.shown_at < 400 || s->now - fun.pouch_at < (long long)POUCH_MS + 400 || fun.bag_held || fun.carry || fun.armed || fun.lift || (fun.poo_gone_at && s->now - fun.poo_gone_at < TRASH_MS + 200) || s->now - fun.hint_at < 900 ||
+            s->now - fun.can_hint_at < 900 || s->now - fun.can_at < (long long)CAN_MS || care_moving(s)) moving = 1;
+        if ((fun.hearts_q > 0 && fun.hearts_q < 0.99f) || (fun.happy_q > 0 && fun.happy_q < 0.99f)) moving = 1;   /* (a meter sliding) */
+        for (int i = 0; i < NPOO; i++) if (fun.poo[i].out == 2 && s->now - fun.poo[i].at < BAG_MS) moving = 1;   /* (knotting) */
+        for (int i = 0; i < NPOO; i++) if (fun.poo[i].out && s->now - fun.poo[i].at < 400) moving = 1;   /* (landing) */
         /* play: the whole screen follows a finger and is tickled; above the eyes hello and the game; the
          * eyes wink; the treat goes in the mouth */
         hit_drag(s, 0, U(40), w, h, A_FUN, 0);
-        hit(s, cx - 0.25f * w, U(40), cx + 0.25f * w, cy - EH / 2, A_FUN, 1);
+        hit_drag(s, cx - 0.25f * w, U(40), cx + 0.25f * w, cy - EH / 2, A_FUN, 1);   /* (a drag here: petted) */
         hit_drag(s, cx - sep - EW / 2, cy - EH / 2, cx - sep + EW / 2, cy + EH / 2, A_POKE, 0);
         hit_drag(s, cx + sep - EW / 2, cy - EH / 2, cx + sep + EW / 2, cy + EH / 2, A_POKE, 1);
         if (!bedtime && !fun.game_at) hit(s, 0, U(40), 0.08f * w, 0.36f * h, A_FUN, 3);   /* the hearts: a snack, please */
         if (treat_out(s, bedtime)) {                            /* (bedtime: no treat out) */
-            float tx = fun.treat_held ? fun.tx : 0.64f * w, ty = fun.treat_held ? fun.ty : 0.87f * h;
-            hit_free(s, tx - 0.08f * h, ty - 0.09f * h, tx + 0.08f * h, ty + 0.09f * h, A_FUN, 2);
+            float tx = fun.treat_held ? fun.tx : POUCH_X * w, ty = fun.treat_held ? fun.ty : (POUCH_Y - 0.03f) * h;
+            if (fun.treat_held || (fun.pouch && treat_rise(s) > 0.5f)) hit_free(s, tx - 0.08f * h, ty - 0.09f * h, tx + 0.08f * h, ty + 0.09f * h, A_FUN, 2);
         }
+        if (pouch_item(s, bedtime) == PI_SPONGE && fun.pouch && treat_rise(s) > 0.5f && !fun.sponge_held && !fun.sponge_armed && s->now >= fun.auto_until)
+            hit_free(s, POUCH_X * w - 0.08f * h, (POUCH_Y - 0.12f) * h, POUCH_X * w + 0.08f * h, (POUCH_Y + 0.06f) * h, A_FUN, 31);   /* the sponge, peeking */
+        for (int i = 0; i < NPOO; i++) if (fun.poo[i].out) {   /* a poop: a tap, yuck (a bag is wanted); bagged: carried to the can */
+            float px, py; poo_at(s, i, &px, &py);
+            if (fun.poo[i].out == 1) hit(s, px - 0.075f * h, py - 0.11f * h, px + 0.075f * h, py + 0.04f * h, A_FUN, 10 + i);
+            else if (fun.carry != i + 1) hit_free(s, px - 0.08f * h, py - 0.13f * h, px + 0.08f * h, py + 0.06f * h, A_FUN, 20 + i);
+        }
+        if (fun.carry) hit_free(s, fun.bx - 0.08f * h, fun.by - 0.09f * h, fun.bx + 0.08f * h, fun.by + 0.09f * h, A_FUN, 20 + fun.carry - 1);
+        if (poo_count() || fun.bag_held) {                      /* the bags: one pulled out and carried */
+            float bx = fun.bag_held ? fun.bx : BAGS_X * w, by = fun.bag_held ? fun.by : BAGS_Y * h;
+            hit_free(s, fmaxf(0, bx - 0.09f * h), by - 0.09f * h, bx + 0.09f * h, by + 0.13f * h, A_FUN, 4);
+        }
+        if (fun.lift && fun.can) hit(s, 0, CAN_Y * h - 0.08f * h, CAN_X * w + 0.1f * h, h, A_FUN, 5);   /* a lifted bag: tap the can */
+        care_hits(s, bedtime, w / 2, 0.43f * h);
     } else hit(s, cx - sep - EW, cy - EH, cx + sep + EW, cy + EH, A_POKE, 0);
-    fun.ambient = (deco && th != T_NONE && !bedtime) || sleepy || fun.door_side;   /* (the door: twinkling) */   /* asleep: the breath, at the decorations' pace */
+    fun.ambient = (deco && th != T_NONE && !bedtime) || sleepy || fun.door_side || (idle && poo_count())   /* (poops: the smell rising) */
+        || (idle && moon_shown(s, now_tm.tm_hour * 60 + now_tm.tm_min, sleepy_hour(&now_tm)));   /* (the moon: its stars, clouds drifting) */   /* (the door: twinkling) */   /* asleep: the breath, at the decorations' pace */
     return moving;
 }
 
@@ -731,24 +1158,31 @@ static void caption(struct scene *s, int m, int *used)
 }
 
 /* the face's bottom line: the track playing, with its own play/pause; a tap anywhere else on it opens the music */
-static void miniplayer(struct scene *s)
+static void miniplayer(struct scene *s, float rise, float roll)
 {
-    float w = s->w, h = s->h, y0 = 0.79f * h, y1 = 0.95f * h, x0 = 0.22f * w, x1 = 0.78f * w, ph = y1 - y0;
-    rrect(s, ID_FACE + 30, x0, y0, x1, y1, ph / 2, pressed(s, A_TOMUSIC, 0) ? 0x2A2E35 : DARK, 255);
-    float a = ph - U(12);
-    if (!image(s, ID_FACE + 31, &s->art, x0 + U(6), y0 + U(6), a, a, a / 2)) {
-        rrect(s, ID_FACE + 31, x0 + U(6), y0 + U(6), x0 + U(6) + a, y0 + U(6) + a, a / 2, 0x30343B, 255);
-        icon(s, ID_FACE + 32, IC_NOTE, x0 + U(6) + a / 2, y0 + ph / 2, a * 0.32f, DIM, 0x30343B);
+    float w = s->w, h = s->h, Y0 = 0.79f * h, Y1 = 0.95f * h, ph = Y1 - Y0, X0 = 0.22f * w, X1 = 0.78f * w;
+    float dy = (1 - rise) * 0.25f * h, y0 = Y0 + dy, y1 = Y1 + dy;
+    float half = ph / 2 + (X1 - X0 - ph) / 2 * roll, x0 = w / 2 - half, x1 = w / 2 + half;   /* rolled out from the middle */
+    int whole = roll > 0.99f;
+    float shown = clampf((roll - 0.6f) / 0.4f, 0, 1);           /* the words and the button come in as it is nearly out */
+    if (roll > 0.01f) rrect(s, ID_FACE + 30, x0, y0, x1, y1, ph / 2, whole && pressed(s, A_TOMUSIC, 0) ? 0x2A2E35 : DARK, 255);
+    float a = ph - U(12), pop = roll > 0.01f ? 1 : clampf(rise, 0, 1.2f);   /* alone: the badge a bit larger, and popping */
+    float ac = roll > 0.01f ? a : ph * pop, ax = x0 + (roll > 0.01f ? U(6) : (ph - ac) / 2), ay = (y0 + y1) / 2 - ac / 2;
+    if (!image(s, ID_FACE + 31, &s->art, ax, ay, ac, ac, ac / 2)) {
+        rrect(s, ID_FACE + 31, ax, ay, ax + ac, ay + ac, ac / 2, 0x30343B, 255);
+        icon(s, ID_FACE + 32, IC_NOTE, ax + ac / 2, ay + ac / 2, ac * 0.32f, DIM, 0x30343B);
     }
+    if (shown <= 0) return;
+    int al = (int)(255 * shown);
     float tx = x0 + U(18) + a, tw = x1 - tx - ph - U(8);
-    text(s, ID_FACE + 35, s->title[0] ? s->title : "Music Assistant", U(23), 1, tw, tx, y0 + U(8), 0, FG, 255);
-    text(s, ID_FACE + 36, s->artist, U(19), 0, tw, tx, y0 + U(34), 0, DIM, 255);
-    hit(s, x0, y0, x1 - ph, y1, A_TOMUSIC, 0);
+    text(s, ID_FACE + 35, s->title[0] ? s->title : "Music Assistant", U(23), 1, tw, tx, y0 + U(8), 0, FG, al);
+    text(s, ID_FACE + 36, s->artist, U(19), 0, tw, tx, y0 + U(34), 0, DIM, al);
+    if (whole) hit(s, x0, y0, x1 - ph, y1, A_TOMUSIC, 0);
     if (can(s, s->mstate == 1 ? "pause" : "play")) {
         float bx = x1 - ph / 2, by = (y0 + y1) / 2;
-        rrect(s, ID_FACE + 37, bx - a / 2, by - a / 2, bx + a / 2, by + a / 2, a / 2, pressed(s, A_PLAYPAUSE, 0) ? 0xB0B4BA : FG, 255);
-        icon(s, ID_FACE + 38, s->mstate == 1 ? IC_PAUSE : IC_PLAY, bx + (s->mstate == 1 ? 0 : a * 0.03f), by, a * 0.27f, DARK, FG);
-        hit(s, x1 - ph, y0, x1, y1, A_PLAYPAUSE, 0);
+        rrect(s, ID_FACE + 37, bx - a / 2, by - a / 2, bx + a / 2, by + a / 2, a / 2, whole && pressed(s, A_PLAYPAUSE, 0) ? 0xB0B4BA : FG, al);
+        if (whole) icon(s, ID_FACE + 38, s->mstate == 1 ? IC_PAUSE : IC_PLAY, bx + (s->mstate == 1 ? 0 : a * 0.03f), by, a * 0.27f, DARK, FG);
+        if (whole) hit(s, x1 - ph, y0, x1, y1, A_PLAYPAUSE, 0);
     }
 }
 
@@ -771,7 +1205,7 @@ static void big_clock(struct scene *s, int m)
     text(s, ID_FACE + 41, day, 0.085f * h, 0, 0.9f * w, w / 2, cy + th / 2 + 0.03f * h, 1, DIM, 255);
     if (m == M_MUTE) text(s, ID_FACE + 10, "Microphone off", U(30), 0, 0.8f * w, w / 2, 0.87f * h - U(15), 1, RED, 255);
     else if (m == M_DND) text(s, ID_FACE + 10, "Do not disturb", U(30), 0, 0.8f * w, w / 2, 0.87f * h - U(15), 1, gfx_scale(VIOLET, 0.8f), 255);
-    else if (player) miniplayer(s);
+    else if (player) miniplayer(s, 1, 1);
     if (!s->saver_was) send(s, "log screen saver: the clock, nothing for %d min", (int)(saver_ms(s, m) / 60000));
     s->saver_on = 1;
     hit(s, 0, 0, w, h, A_WAKE, 0);                              /* a touch wakes the face, and does nothing else */
@@ -786,15 +1220,40 @@ int face_view(struct scene *s, float dt)
     fill(s, ID_FACE, (struct rect){ 0, 0, s->w, s->h }, BG);
     if (!waits(m)) scene_active(s, "the face's mode %d", m);   /* listening, a reply, a timer ringing, a call... */
     if (clock_mode(s, m)) { big_clock(s, m); return 0; }      /* nothing moves: redrawn at the minute (scene.c) */
+    toast_watch(s);
     moving = eyes(s, m, dt);
     caption(s, m, &used);
     clock_text(s, clk, sizeof clk);
-    if (!used && s->music && (s->title[0] || s->mstate)) miniplayer(s), used = 1;
+    float rise, roll;
+    if (!used && toast_anim(s, &rise, &roll)) miniplayer(s, rise, roll), used = 1;
     if (used) text(s, ID_FACE + 20, clk, U(33), 0, s->w, s->w - U(28), U(14), 2, DIM, 255);
-    else text(s, ID_FACE + 20, clk, U(47), 0, s->w, s->w / 2.0f, 0.83f * s->h, 1, DIM, 255);
+    else {
+        int tw = text(s, ID_FACE + 20, clk, U(47), 0, s->w, s->w / 2.0f, 0.83f * s->h, 1, DIM, 255);
+        if (player_up(s)) {                                     /* the clock: the toast again; a note beside it says so,
+                                                                 * dancing while the music plays */
+            float r = U(6.5f), x = s->w / 2.0f + tw / 2.0f + U(22), y = 0.83f * s->h + U(24);   /* (the digits' middle) */
+            int on = s->mstate == 1;
+            float b = (float)(s->now % 600000) * 3.1416f / 500, a = on ? 0.22f * sinf(b) : 0, c = cosf(a), sn = sinf(a);
+            if (on) y -= U(4) * fabsf(sinf(b));
+            uint32_t col = on ? 0xF6D58E : DIM;
+            ids(PET0 + 180, PET0 + 192);
+            d_dot(s, RX(-0.4f * r, 1.3f * r), RY(-0.4f * r, 1.3f * r), r, col, 255);          /* its head, below the middle */
+            d_seg(s, RX(0.45f * r, 1.3f * r), RY(0.45f * r, 1.3f * r), RX(0.45f * r, -1.9f * r), RY(0.45f * r, -1.9f * r), 0.32f * r, col, 255);
+            d_seg(s, RX(0.45f * r, -1.9f * r), RY(0.45f * r, -1.9f * r), RX(1.8f * r, -0.9f * r), RY(1.8f * r, -0.9f * r), 0.32f * r, col, 255);
+            if (on) {                                           /* and a small one rising off it, fading */
+                float q = fmodf((float)(s->now % 600000) / 1000, 1), nx = x + U(10) + q * U(16), ny = y - U(6) - q * U(22), rr = 0.6f * r;
+                int al = (int)(220 * (q < 0.2f ? q / 0.2f : 1 - (q - 0.2f) / 0.8f));
+                d_dot(s, nx, ny, rr, col, al);
+                d_seg(s, nx + 0.85f * rr, ny, nx + 0.85f * rr, ny - 2.6f * rr, 0.35f * rr, col, al);
+            }
+            hit(s, 0.4f * s->w, 0.8f * s->h, fmaxf(0.6f * s->w, x + U(30)), 0.95f * s->h, A_TOAST, 0);
+        }
+    }
     if (m == M_IDLE) door_draw(s);                             /* the magic door, at the foot of the screen */
     princess_draw(s);                                          /* in front of the clock and the rest, walking past */
+    if (m == M_IDLE) { princess_gift_draw(s); care_dim(s); }  /* her treat for it; lights out: all of it dimmed */
     if (s->face.poke_at && s->now - s->face.poke_at < POKE_MS + 400) moving = 1;
+    if (m == M_IDLE && !used && player_up(s) && s->mstate == 1) moving = 1;   /* (the note dancing) */
     return moving;
 }
 
@@ -803,25 +1262,67 @@ int face_act(struct scene *s, int a, int arg, int ev)
     (void)arg;
     if (a == A_WAKE) { if (ev == EV_TAP || ev == EV_LONG) scene_active(s, "the clock touched"); return 1; }
     if (a == A_FUN) {
-        struct tm tm; face_tm(&tm); int night = sleepy_hour(&tm);
+        struct tm tm; face_tm(&tm); int night = sleepy_hour(&tm) || fun.tucked;
         float px = (float)s->x, py = (float)s->y;
         int back = coming_back(s, ev);
-        if (arg == 1) {                                     /* above the eyes: hello and the catch game */
-            if (ev != EV_TAP && ev != EV_LONG) return 0;
-            if (game_on(s) && catch_at(s, px, py)) {}
+        if (arg >= 30) {                                    /* the moon, the sponge, the face to scrub */
+            if (!care_act(s, arg, ev, px, py)) return 0;
+        } else if (arg >= 20) {                             /* a bagged poop: dragged into the trash can; let go elsewhere, back */
+            int i = arg - 20;
+            if (i >= NPOO || fun.poo[i].out != 2) return 0;
+            if (ev == EV_DRAG) { if (s->dragging) { fun.carry = i + 1; fun.bx = px; fun.by = py; } }
+            else if (ev == EV_DROP || ev == EV_TAP) {
+                float cx = CAN_X * s->w, cy = CAN_Y * s->h;
+                if (fun.carry && fabsf(px - cx) < 0.13f * s->h && py > cy - 0.2f * s->h) poo_trash(s, i);
+                else if (!fun.carry) { fun.lift = i + 1; fun.armed_at = s->now; fun.can_hint_at = s->now; }   /* tapped (a drop with nothing carried): lifted, the can next */
+                else fun.can_hint_at = s->now;                  /* not there: the can wiggles */
+                fun.carry = 0;
+            } else return 0;
+        } else if (arg >= 10) {                             /* a poop, bare-handed: yuck, and the bags nudge */
+            if (ev != EV_TAP && ev != EV_DROP && ev != EV_LONG) return 0;
+            if (fun.armed && ev == EV_TAP) { fun.armed = 0; poo_bag(s, arg - 10); }   /* a bag tapped out first: this one bagged */
+            else { mood(s, F_YUCK, 900); fun.hint_at = s->now; }
+        } else if (arg == 5) {                              /* the can, a bag lifted: in it goes */
+            if (ev != EV_TAP) return 0;
+            if (fun.lift) poo_trash(s, fun.lift - 1);
+            fun.lift = 0;
+        } else if (arg == 4) {                              /* a bag: carried to a poop, it bags it; elsewhere, back it goes */
+            if (ev == EV_DRAG) { if (s->dragging) { fun.bag_held = 1; fun.bx = px; fun.by = py; } }
+            else if (ev == EV_DROP || ev == EV_TAP) {
+                if (fun.bag_held) {
+                    int best = -1; float bd = 0.13f * s->h;
+                    for (int i = 0; i < NPOO; i++) if (fun.poo[i].out == 1) {
+                        float x, y; poo_at(s, i, &x, &y); y -= 0.03f * s->h;
+                        float d = hypotf(px - x, py - y);
+                        if (d < bd) { bd = d; best = i; }
+                    }
+                    if (best >= 0) poo_bag(s, best);
+                }
+                else { fun.armed = !fun.armed; fun.armed_at = s->now; fun.hint_at = s->now; }   /* tapped (a drop with nothing carried): a bag out, then tap a poop */
+                fun.bag_held = 0;
+            } else return 0;
+        } else if (arg == 1) {                              /* above the eyes: stroked, petted; tapped, hello and the catch game */
+            if (ev == EV_DRAG) { if (s->dragging) pet_stroke(s, px, py); }
+            else if (ev == EV_DROP && fun.petting) { fun.petting = 0; fun.follow = 0; }
+            else if (ev != EV_TAP && ev != EV_LONG && ev != EV_DROP) return 0;
+            else if (game_on(s) && catch_at(s, px, py)) {}
             else if (game_on(s)) tapped(s);
             else { mood(s, F_SURPRISE, 1000); game_start(s); }
-        } else if (arg == 3) {                              /* the hearts: out comes a snack for a while (full: it shakes its head) */
+        } else if (arg == 3) {                              /* the hearts or the pouch: out comes a snack for a while (full: it shakes its head) */
             if (ev != EV_TAP && ev != EV_DROP) return 0;
-            if (fun.full >= 0.9f) { mood(s, F_FULL, 1500); fun.meter_until = s->now + 2000; fun.offer_until = 0; }
+            if (poo_left()) mood(s, F_YUCK, 1500);             /* not with that lying about */
+            else if (fun.full >= 0.9f) { mood(s, F_FULL, 1500); fun.meter_until = s->now + 2000; fun.offer_until = 0; }
             else { fun.offer_until = s->now + 15000; if (s->now < fun.treat_back) fun.treat_back = s->now; }
+            fun.happy_pulse = s->now;                           /* (and the faces show how it feels) */
         } else if (arg == 2) {                              /* the treat: to the mouth, eaten; let go elsewhere, back */
             if (ev == EV_DRAG) {
                 if (s->dragging) { fun.treat_held = 1; fun.tx = px; fun.ty = py; fun.follow = 1; fun.fx = px; fun.fy = py; }
             } else if (ev == EV_DROP) {
                 if (fun.treat_held) {
                     if (fabsf(px - s->w / 2.0f) < 0.14f * s->w && fabsf(py - 0.7f * s->h) < 0.2f * s->h) {
-                        if (fun.full >= 0.9f) { mood(s, F_FULL, 1700); fun.meter_until = s->now + 2500; }   /* full: no thanks, back it goes */
+                        if (fun.sick) { care_cure(s); fun.treat_back = s->now + 1500; }   /* the medicine: bleh, then well */
+                        else if (poo_left()) mood(s, F_YUCK, 1700);     /* poops about: it eats nothing until they are in the trash */
+                        else if (fun.full >= 0.9f) { mood(s, F_FULL, 1700); fun.meter_until = s->now + 2500; }   /* full: no thanks, back it goes */
                         else { mood(s, F_MUNCH, 2400); fun.treat_back = s->now + 4000; fun.need_pick = 1; feed(s, fun.treat_kind); fun.offer_until = 0; }
                     }
                     fun.treat_held = 0; fun.follow = 0;
@@ -833,11 +1334,12 @@ int face_act(struct scene *s, int a, int arg, int ev)
             if (fun.follow) fun.follow = 0;
             else if (!(game_on(s) && catch_at(s, px, py))) {
                 if (fun.door_side && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);   /* the magic door */
-                else { tapped(s); if (night && fun.mood == F_SMILE) mood(s, F_WAKE, 2500); }
+                else if (night) stirred(s);
+                else tapped(s);
             }
         } else if (ev == EV_TAP) {                              /* a plain tap: the magic door, or the face */
             if (fun.door_side && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);
-            else if (!(game_on(s) && catch_at(s, px, py))) tapped(s);
+            else if (!(game_on(s) && catch_at(s, px, py))) { if (night) stirred(s); else tapped(s); }
         } else return 0;
         if (back) welcome(s);                                   /* away a while: a hello */
         scene_active(s, "the face played with");
@@ -851,7 +1353,11 @@ int face_act(struct scene *s, int a, int arg, int ev)
         else if (ev == EV_DROP) {
             if (fun.held_long) fun.held_long = 0;
             else if (fun.follow) fun.follow = 0;
-            else if (!(game_on(s) && catch_at(s, px, py))) { tapped(s); if (fun.mood == F_SMILE) mood(s, arg ? F_WINK_R : F_WINK_L, 450); }
+            else if (!(game_on(s) && catch_at(s, px, py))) {
+                struct tm tm; face_tm(&tm);
+                if (sleepy_hour(&tm) || fun.tucked) stirred(s);   /* (asleep: an eye poked wakes it, no wink) */
+                else { tapped(s); if (fun.mood == F_SMILE) mood(s, arg ? F_WINK_R : F_WINK_L, 450); }
+            }
         } else return 0;
         if (back) welcome(s);                                   /* away a while: a hello */
         scene_active(s, "the face played with");
@@ -862,6 +1368,7 @@ int face_act(struct scene *s, int a, int arg, int ev)
     case A_POKE: s->face.poke_at = s->now; s->face.pokex = clampf((s->x - s->w / 2.0f) / s->w * 0.2f, -0.08f, 0.08f); break;
     case A_PLAYPAUSE: music_toggle(s); break;
     case A_TOMUSIC: music_show(s, 0); break;
+    case A_TOAST: if (toast_at < 0 || s->now - toast_at >= TOAST_MS) toast_at = s->now; break;   /* (out: stays as it is) */
     case A_ANSWER: send(s, "dropin %s", "answer"); break;
     case A_HANGUP: send(s, "dropin %s", "hangup"); break;
     case A_TIMERSTOP: send(s, "timer %s", "stop"); break;

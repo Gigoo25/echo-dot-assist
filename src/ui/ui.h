@@ -21,7 +21,7 @@
 #define FRAME_MS   33                   /* 30 frames a second while anything moves */
 #define DRAG_MS    16                   /* while a finger moves something or a fling runs */
 #define MAXITEMS   2400
-#define MAXID      8192
+#define MAXID      9216
 #define NTEXT      640
 #define NIMG       192
 #define NHITS      400
@@ -53,11 +53,12 @@
 #define ID_MUSIC   1000                 /* .. 7399 */
 #define ID_DRAWER  7400                 /* .. 7899 */
 #define ID_TOP     7900                 /* .. 8191 */
+#define ID_PET     8192                 /* .. 9215: the face's pet, its care (face_care.c), past the face's 900 */
 
 /* actions (hits): who handles one goes by its range */
 enum {
     A_NONE,
-    A_POKE = 1, A_PLAYPAUSE, A_TOMUSIC, A_ANSWER, A_HANGUP, A_TIMERSTOP, A_WAKE, A_FUN,        /* face.c */
+    A_POKE = 1, A_PLAYPAUSE, A_TOMUSIC, A_ANSWER, A_HANGUP, A_TIMERSTOP, A_WAKE, A_FUN, A_TOAST,   /* face.c */
     A_DR_SHADE = 100, A_DR_HOME, A_DR_MUSIC, A_DR_DND, A_DR_SLEEP, A_DR_VOL, A_DR_PLAY, A_DR_NOW, A_DR_FACE,  /* drawer.c */
     A_M_TAB = 200, A_M_HOME, A_M_PLAY, A_M_PREV, A_M_NEXT, A_M_SHUFFLE, A_M_REPEAT, A_M_SEEK, A_M_VOL,  /* music.c */
     A_M_CAT, A_M_ITEM, A_M_BACK, A_M_DPLAY, A_M_DSHUF, A_M_DADD, A_M_DRADIO, A_M_QITEM, A_M_QDEL, A_M_QCLEAR,

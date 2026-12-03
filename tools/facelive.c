@@ -3,7 +3,7 @@
  *   f                  advance to now and write a frame (W*H*4 bytes)
  *   d|m|u X Y          a finger down, moved, up
  *   at Y M D H MI      the wall clock pinned (the themes go by it); "at 0" lets it run
- *   ft WHAT            face.c's test hooks: hungry, full, bored, away, fav, plays N, door|visit [K [K2 [GAIT]]]
+ *   ft WHAT            face.c's test hooks: hungry, full, bored, away, fav, poo, plays N, door|visit [K [K2 [GAIT]]]
  *   anything else      to the scene as hassmic would send it, e.g. "p+ active-start 0", "p- active-start"
  */
 #define main uishot_main

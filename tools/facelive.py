@@ -49,7 +49,7 @@ PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Echo Show face, 
 A <b>magic door</b> shows up at the foot of the screen every hour or two by day: <b>tap it</b> and a princess (sometimes two) steps out, does her own little move, waves to the face (some blow it a kiss) and walks off. <b>A gentle tap</b>: content; <b>three jabs</b>: startled, then cross; <b>4 taps</b>: giggles; <b>9 times</b>: dizzy, for as long as you keep tapping. At night it sleeps and snores; tapped awake (or asked something) it stays drowsy, eyes heavy. <b>Feed it</b>: the hearts top left are its tummy. Hungry, a treat pops up (it eyes it and licks its lips); any time, <b>tap the hearts</b> for a snack; full, it turns away, and the
 last one before full brings a burp. Its favourite treat twinkles. Left alone it gets bored (yawns, looks around, whistles, dozes);
 back after a while it perks up, happier the more it was played with today. Mornings it stretches; evenings it gets sleepy. Alexa
-done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes bop to it; the miniplayer's play/pause works.</p>
+done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes groove (a new way every 8 s) and it sings along now and then; the music bar slides up for 6 s on a new track or play/pause, <b>tap the clock</b> to bring it back. Treats are in the <b>pouch</b> on the right: hungry, one peeks out (drag it to the mouth); tap the closed pouch for a snack. Meals twice a day: breakfast as it wakes, dinner at 17:30, four treats each. Every second treat eaten, a <b>poop</b> follows a minute later: <b>drag a bag</b> from the green dispenser on the left onto it; until then it pulls faces and eats nothing. <b>Care</b>: the little faces beside the hearts are how happy it is. Grubby: scrub it with the sponge on the right. Poorly (a poop left 10 min, or filthy): medicine comes up in the pouch. Evenings: tap the moon to tuck it in; a princess tiptoes by to say goodnight. <b>Stroke above the eyes</b> slowly to pet it.</p>
 <div class=row><b>Day</b>
  <button data-c="at 0">Today</button>
  <button data-c="at 2026 9 15 14 0">Ordinary day</button>
@@ -88,6 +88,7 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes bop
  <button data-c="mp 2 60000 225000 1000">Pause</button>
  <button data-c="mp 1 60000 225000 1000">Resume</button>
  <button data-c="mx">Stop (gone)</button>
+ <button data-c="mt Teardrop&#9;Massive Attack&#9;Mezzanine|mp 1 0 330000 1000">Next track (toast)</button>
 </div>
 <div class=row><b>Princesses</b>
  <button data-c="at 2026 9 15 14 0|ft door">Magic door (then tap it)</button>
@@ -122,6 +123,17 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes bop
  <button data-c="at 2026 9 15 14 0|ft hungry">Hungry</button>
  <button data-c="at 2026 9 15 14 0|ft full">Full</button>
  <button data-c="ft fav">Make this treat its favourite</button>
+ <button data-c="at 2026 9 15 14 0|ft poo">Poop now</button>
+ <button data-c="at 2026 9 15 17 29|ft dinner|at 2026 9 15 17 30">Dinner time</button>
+</div>
+<div class=row><b>Care</b>
+ <button data-c="at 2026 9 15 14 0|ft dirty">Grubby (drag or tap the sponge)</button>
+ <button data-c="at 2026 9 15 14 0|ft sick">Poorly (medicine from the pouch)</button>
+ <button data-c="ft sad">Sad</button>
+ <button data-c="ft glad">Very happy</button>
+ <button data-c="at 2026 9 15 19 40">Evening (tap the moon: lights out)</button>
+ <button data-c="mc 45 0 play,pause,next,previous all 0|mt Let It Go&#9;Idina Menzel&#9;Frozen|mp 1 0 225000 1000|at 2026 9 15 14 0|ft visit 3 -1">Princess dances to music</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft hungry|ft visit 6 -1">Princess brings a treat (maybe)</button>
 </div>
 <div class=row><b>Moods</b>
  <button data-c="at 2026 9 15 14 0|ft bored">Bored (nobody about)</button>

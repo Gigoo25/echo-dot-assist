@@ -392,7 +392,7 @@ int main(int argc, char **argv)
     uint32_t *art = malloc(400 * 400 * 4);
     for (int y = 0; y < 400; y++) for (int x = 0; x < 400; x++) art[y * 400 + x] = 0xFF000000u | (uint32_t)(x * 255 / 400) << 16 | (uint32_t)(y * 255 / 400) | 0x4000;
     scene_art(S, art, 400, 400);
-    run(400); ppm("face_music", inc);
+    run(900); ppm("face_music", inc);                             /* (the badge up, the bar rolled out of it: 740 ms) */
     tap((int)(0.78f * W) - 37, (int)(0.87f * H));                 /* the bottom line's play/pause */
     assert(sent_has("cmd pause"));
     /* shown at once: an older word from Sendspin does not flip it back, its own confirms it; a tap it never agrees
