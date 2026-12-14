@@ -205,6 +205,10 @@ void face_test(struct scene *s, const char *l)
         fun.offer_until = 0; fun.tucked = 0; fun.until = 0; fun.happy = 0.7f; fun.bag_held = 0; fun.carry = 0; fun.pw_start = 0;
         fun.door_side = 0; fun.game_at = 0; fun.mood = F_NONE;
     }
+    else if (!strncmp(l, "dream ", 6)) {
+        fun.dream_kind = (int)clampf(strtol(l + 6, NULL, 10), 0, 2);
+        fun.dream_at = s->now;
+    }
     else if (!strcmp(l, "dirty")) fun.dirt = 0.85f;
     else if (!strcmp(l, "sick")) { fun.sick = 1; fun.sick_at = s->now; fun.cough_at = s->now + 3000; fun.immune_until = 0; fun.until = 0; }
     else if (!strcmp(l, "sad")) happy_add(s, 0.12f - fun.happy);

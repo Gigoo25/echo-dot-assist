@@ -229,6 +229,13 @@ static int image_at(const struct ui_image *im, int *x, int *y)
     return -1;
 }
 
+static int dream_visible(void)
+{
+    for (int i = 0; i < S->n[S->cur]; i++)
+        if (S->list[S->cur][i].id == ID_PET + 860) return 1;
+    return 0;
+}
+
 static void pet_test(void)
 {
     face_time_override = 1768478400;
@@ -280,6 +287,34 @@ static void pet_test(void)
     run(2000); assert(fun.aside_l == 0);
     face_time_override += 9 * 3600;
     run(300); ppm("pet_moon", inc);
+    face_time_override = 1768514400;   /* a quiet night */
+    run(300);
+    assert(fun.dream_at > now);
+    for (int i = 0; i < 3; i++) {
+        now = fun.dream_at + 2600; frame(); run(600);
+        assert(fun.dream_kind == i && dream_visible());
+        ppm(i == 0 ? "sheep" : i == 1 ? "balloon" : "star", inc);
+        now = fun.dream_at + 12000; frame();
+        assert(!dream_visible());
+        now = fun.dream_at + 60000; frame();
+    }
+    run(1500);
+    scene_touch(S, TOUCH_DOWN, W / 2, H * 0.16f, now);
+    run(100); assert(!dream_visible());
+    scene_touch(S, TOUCH_UP, W / 2, H * 0.16f, now); frame();
+    assert(!fun.dream_at && !fun.game_at && fun.mood == F_WAKE);
+    run(3000); now = fun.dream_at + 4000; frame();
+    msg("p+ active-start"); run(100);
+    assert(!fun.dream_at && !dream_visible());
+    face_time_override = 1768478400;
+    msg("p- active-start"); run(4000);
+    fun.until = 0; frame();
+    int xeye = W / 2 - W * 0.18f;
+    scene_touch(S, TOUCH_DOWN, xeye, H * 0.43f, now);
+    run(900);
+    assert(fun.mood == F_HEARTS && fun.held_long);
+    scene_touch(S, TOUCH_UP, xeye, H * 0.43f, now); frame();
+    assert(!fun.held_long && fun.mood == F_HEARTS);
 }
 
 int main(int argc, char **argv)

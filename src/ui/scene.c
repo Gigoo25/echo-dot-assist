@@ -846,7 +846,7 @@ struct rect scene_prepare(struct scene *s, long long now, int *next_ms)
     s->last = now; s->now = now;
     long long wake = 0;
     #define SOON(t) do { long long t_ = (t); if (t_ > now && (!wake || t_ < wake)) wake = t_; } while (0)
-    if (s->down && !s->fired && !s->longd && !s->dragging && !s->slide && !s->sc_drag && s->edge != 2 && !s->dr.pulling &&
+    if (s->down && !s->fired && !s->longd && !s->dragging && (!s->slide || s->pact == A_POKE) && !s->sc_drag && s->edge != 2 && !s->dr.pulling &&
         scene_visible(s) && s->screen_on) {                    /* a long press is held (on what shows: not under an app) */
         if (now - s->t0 >= LONG_MS && abs(s->x - s->x0) <= TAP_PX && abs(s->y - s->y0) <= TAP_PX) {
             s->longd = 2;                                       /* held long: 1 once what it is on took it (a sheet came), */

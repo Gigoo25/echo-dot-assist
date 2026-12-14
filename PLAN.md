@@ -13,6 +13,11 @@ Legend: `[x]` done, `[~]` partly done (note says what is missing), `[ ]` open. *
 
 ## Echo Show pet — 2026-12-14
 
+- [x] Bedtime dreams (`dream_draw`): 8 s of sleep, then a 12 s thought bubble each minute at the breath's frame
+  rate. A touch or assistant activity clears it. Preview buttons under Bedtime dreams (`ft dream 0..2`).
+  Happiness shows in the mouth; giggles, cheers and tickles in the eyes. Eye holds now get the long press
+  before a drag. PC checks in `ui_test --pet`; no device measurement.
+
 - [x] Catch game: three glowing stars in a round earn a crown through the score and 0.1 happiness once, no penalty.
   Interrupted drags release the sponge, and feeding and hunger use one fullness threshold. Start the music bar's
   return on the exact deadline. Measure animated holiday pictures only mid-slide; cache moon phase by UTC minute.

@@ -4,6 +4,11 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-14 — Echo Show pet
 
+- At bedtime the pet dreams of a jumping sheep, a balloon ride and a shooting star. Touch the face to stir it.
+  A tap above the eyes no longer starts a game at night.
+- A happy pet smiles, a sad one frowns. Watch the eyes when you tickle it or it cheers. Hold an eye by day
+  for heart eyes.
+
 - Tap above the eyes to play catch. Catch three glowing stars in one round to earn a crown and cheer up the pet.
 - An interrupted bath no longer leaves the sponge stuck. A hungry pet accepts the last bite, and the music bar
   rolls away on time.

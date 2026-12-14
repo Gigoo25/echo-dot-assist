@@ -695,6 +695,11 @@ satellite of its own has to run without its microphone (as a display) while hass
   scrub the face with it. For a mess, drag a bag from the left onto it, then take the bag to the bin.
   Tap the moon to tuck the pet in. When you see sparkling dust at the bottom, tap it and then tap the door
   for a surprise visitor.
+- **Bedtime dreams.** After eight seconds of quiet sleep a thought bubble appears. Watch a sheep jump a fence,
+  a balloon float by or a shooting star cross the sky. Each dream lasts twelve seconds, with a new one each
+  minute. They're silent. Touch the face to stir the pet. At night a forehead tap won't start the catch game.
+- **Expressions.** By day, hold an eye for heart eyes or rub back and forth to tickle the pet. A little smile
+  or frown tells you when it's especially happy or sad.
 - **Music on the screen** (Screen page, "Music on the screen while it plays", off by default): while a track from Music
   Assistant plays, the Playing tab (the big cover) shows instead, until the music stops. **In place of the face** replaces
   only the face: an app in front (Kiosk Satellite, a dashboard) stays. **In place of the home app too** also comes over the

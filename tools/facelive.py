@@ -140,9 +140,15 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
  <button data-c="at 2026 9 15 14 0|ft sick">Poorly (medicine from the pouch)</button>
  <button data-c="ft sad">Sad</button>
  <button data-c="ft glad">Very happy</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean">Daytime play</button>
  <button data-c="at 2026 9 15 19 40">Evening (tap the moon: lights out)</button>
  <button data-c="mc 45 0 play,pause,next,previous all 0|mt Let It Go&#9;Idina Menzel&#9;Frozen|mp 1 0 225000 1000|at 2026 9 15 14 0|ft visit 3 -1">Princess dances to music</button>
  <button data-c="at 2026 9 15 14 0|mx|ft hungry|ft visit 6 -1">Princess brings a treat (maybe)</button>
+</div>
+<div class=row><b>Bedtime dreams</b>
+ <button data-c="mx|at 2026 9 15 22 0|ft clean|ft dream 0">Counting sheep</button>
+ <button data-c="mx|at 2026 9 15 22 0|ft clean|ft dream 1">Balloon ride</button>
+ <button data-c="mx|at 2026 9 15 22 0|ft clean|ft dream 2">Shooting star</button>
 </div>
 <div class=row><b>Moods</b>
  <button data-c="at 2026 9 15 14 0|ft bored">Bored (nobody about)</button>

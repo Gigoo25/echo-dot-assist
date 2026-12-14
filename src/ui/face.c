@@ -396,7 +396,8 @@ static void o_mouth(struct scene *s, float x, float y, float r, uint32_t rim)
 }
 
 #define BREATH_MS 4200.0f                                       /* asleep: one breath, in then a snore out */
-static float sleep_breath(struct scene *s) { return sinf((float)s->now / BREATH_MS * 6.2832f); }
+static float sleep_phase(struct scene *s) { return (s->now % (long long)BREATH_MS) / BREATH_MS; }
+static float sleep_breath(struct scene *s) { return sinf(sleep_phase(s) * 6.2832f); }
 static void z_letter(struct scene *s, float x, float y, float sz, uint32_t rgb, int a)   /* a "z" of strokes: any size, no text to render */
 {
     float t = 0.16f * sz;
@@ -723,6 +724,10 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
             float q = (float)(s->now % 7000) / 900;
             d_rect(s, cx - 0.03f * w, my - 0.005f * h, cx + 0.03f * w, my + 0.005f * h, 0.005f * h, c, 255);
             d_dot(s, cx + 0.02f * w * sinf(q * 6.2832f), my + 0.012f * h, 0.014f * h, 0xFF7C96, 255);
+        } else if (fun.happy < 0.3f) {
+            d_arc(s, cx, my + 0.04f * h, 0.037f * w, 0.008f * w, 3.95f, 5.47f, c, 255);
+        } else if (fun.happy >= 0.8f) {
+            d_arc(s, cx, my - 0.055f * h, 0.04f * w, 0.009f * w, 0.65f, 2.49f, c, 255);
         }
     }
     if (fun.game_at) {                                      /* the catch game: what falls, and what was caught */
@@ -820,13 +825,15 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
     poos(s);
     bags(s);
     if (sleepy) {                                           /* asleep: a snore with every breath, z's drifting up from it */
-        float p = fmodf((float)s->now, BREATH_MS) / BREATH_MS, out = p < 0.45f ? 0 : sinf((p - 0.45f) / 0.55f * 3.1416f);
+        int smiling = s->now < fun.night_smile_until || (!s->down && !fun.pw_on && !fun.game_at && dream_draw(s));
+        ids(PET0 + 940, PET0 + 960);
+        float p = sleep_phase(s), out = p < 0.45f ? 0 : sinf((p - 0.45f) / 0.55f * 3.1416f);
         float r = 0.010f * w + 0.016f * w * out * (1 + 0.12f * sinf(s->now / 30.0f));   /* the rattle as it opens */
         float y = my + sleep_breath(s) * 0.008f * h;
-        if (s->now < fun.night_smile_until) d_arc(s, cx, y - 0.05f * h, 0.035f * w, 0.009f * w, 0.6f, 2.54f, gfx_scale(c, 0.9f), 255);   /* kissed goodnight */
+        if (smiling) d_arc(s, cx, y - 0.05f * h, 0.035f * w, 0.009f * w, 0.6f, 2.54f, gfx_scale(c, 0.9f), 255);   /* kissed goodnight or sweet dreams */
         else if (out > 0.05f) o_mouth(s, cx, y, r, gfx_scale(c, 0.9f));
         else d_rect(s, cx - 0.012f * w, y - 0.004f * h, cx + 0.012f * w, y + 0.004f * h, 0.004f * h, gfx_scale(c, 0.9f), 255);
-        for (int i = 0; i < 3; i++) {                       /* three z's, each its own way up, growing and fading */
+        for (int i = 0; !smiling && i < 3; i++) {           /* three z's, each its own way up, growing and fading */
             float q = fmodf(p + i / 3.0f, 1), sz = (0.025f + 0.035f * q) * h;
             z_letter(s, cx + 0.07f * w + q * 0.36f * w, y - 0.03f * h - q * 0.40f * h, sz, gfx_scale(DIM, 0.9f), (int)(255 * (q < 0.15f ? q / 0.15f : 1 - (q - 0.15f) / 0.85f)));
         }
@@ -867,6 +874,7 @@ static int eyes(struct scene *s, int m, float dt)
     persona(s, m, &now_tm, bedtime, sleepy);
     int fm = idle && s->now < fun.until ? fun.mood : F_NONE, hearts = fm == F_HEARTS;
     if (fm != F_NONE || (fun.pw_on && !fun.pw_night)) sleepy = 0;   /* woken by a finger, awake to watch her pass (not her goodnight) */
+    if (!sleepy || fun.pw_on || fun.game_at || s->down) fun.dream_at = 0;
     switch (m) {
     case M_LISTEN: ew = 1.06f; lh = rh = 1.1f + 0.15f * lv; col = CYAN; break;
     case M_THINK:
@@ -969,6 +977,8 @@ static int eyes(struct scene *s, int m, float dt)
     default: break;
     }
     int mins = now_tm.tm_hour * 60 + now_tm.tm_min;
+    if (idle && !bedtime && fm == F_NONE && hungry(bedtime) && !fun.game_at && !fun.sick && s->now % 7000 < 900)
+        moving = 1;                                             /* animate the lick, including the frame that clears it */
     if (idle && !bedtime && fm == F_NONE && mins >= 19 * 60 + 15) {   /* evening: the lids heavier towards bedtime */
         float q = clampf((mins - (19 * 60 + 15)) / 45.0f, 0, 1);
         lh *= 1 - 0.35f * q; rh *= 1 - 0.35f * q; k *= 1 - 0.12f * q;
@@ -1075,14 +1085,14 @@ static int eyes(struct scene *s, int m, float dt)
             d_arc(s, ex, ly, r, 0.03f * h, 0.45f, 2.69f, c, 255);
             continue;
         }
-        if (fm == F_BATH && idle) {     /* scrubbed: squeezed shut, > < */
+        if ((fm == F_BATH || fm == F_TICKLE) && idle) {     /* giggling: squeezed shut, > < */
             float r = 0.3f * EW, in = e ? -1 : 1;
             ids(640 + 4 * e, 644 + 4 * e);
             d_seg(s, ex - in * r, cy - 0.6f * r, ex + in * r, cy, 0.03f * h, c, 255);
             d_seg(s, ex + in * r, cy, ex - in * r, cy + 0.6f * r, 0.03f * h, c, 255);
             continue;
         }
-        if (((fm == F_WAVE || fm == F_CONTENT || fm == F_PET) && idle) || fun.groove == G_BLISS) {   /* happy: shut in upturned arcs */
+        if (((fm == F_WAVE || fm == F_CONTENT || fm == F_PET || fm == F_CHEER || fm == F_GIGGLE) && idle) || fun.groove == G_BLISS) {   /* happy: shut in upturned arcs */
             float r = 0.40f * EW;
             ids(640 + 4 * e, 644 + 4 * e);
             d_arc(s, ex, cy + 0.35f * r, r, 0.032f * h, 3.75f, 5.67f, c, 255);
@@ -1345,6 +1355,7 @@ int face_act(struct scene *s, int a, int arg, int ev)
             else if (ev != EV_TAP && ev != EV_LONG && ev != EV_DROP) return 0;
             else if (game_on(s) && catch_at(s, px, py)) {}
             else if (game_on(s)) tapped(s);
+            else if (night) stirred(s);
             else { mood(s, F_SURPRISE, 1000); game_start(s); }
         } else if (arg == 3) {                              /* the hearts or the pouch: out comes a snack for a while (full: it shakes its head) */
             if (ev != EV_TAP && ev != EV_DROP) return 0;
@@ -1379,25 +1390,29 @@ int face_act(struct scene *s, int a, int arg, int ev)
             if (fun.door_side && !fun.door_hidden && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);
             else if (!(game_on(s) && catch_at(s, px, py))) { if (night) stirred(s); else tapped(s); }
         } else return 0;
-        if (back) welcome(s);                                   /* away a while: a hello */
+        if (back && !night) welcome(s);                          /* away a while: a hello */
         scene_active(s, "the face played with");
         return 1;
     }
     if (a == A_POKE && face_mode(s) == M_IDLE) {            /* an eye: tapped, a wink; held, heart eyes; rubbed, tickled */
         float px = (float)s->x, py = (float)s->y;
         int back = coming_back(s, ev);
-        if (ev == EV_LONG) { fun.held_long = 1; mood(s, F_HEARTS, 2500); }
-        else if (ev == EV_DRAG) { if (s->dragging) rub(s, px, py); }
+        struct tm tm; face_tm(&tm);
+        int night = sleepy_hour(&tm) || fun.tucked;
+        if (ev == EV_LONG) {
+            if (night || game_on(s)) return 0;
+            fun.held_long = 1; mood(s, F_HEARTS, 2500);
+        }
+        else if (ev == EV_DRAG) { if (s->dragging && !fun.held_long) rub(s, px, py); }
         else if (ev == EV_DROP) {
             if (fun.held_long) fun.held_long = 0;
             else if (fun.follow) fun.follow = 0;
             else if (!(game_on(s) && catch_at(s, px, py))) {
-                struct tm tm; face_tm(&tm);
-                if (sleepy_hour(&tm) || fun.tucked) stirred(s);   /* (asleep: an eye poked wakes it, no wink) */
+                if (night) stirred(s);   /* (asleep: an eye poked wakes it, no wink) */
                 else { tapped(s); if (fun.mood == F_SMILE) mood(s, arg ? F_WINK_R : F_WINK_L, 450); }
             }
         } else return 0;
-        if (back) welcome(s);                                   /* away a while: a hello */
+        if (back && !night) welcome(s);
         scene_active(s, "the face played with");
         return 1;
     }

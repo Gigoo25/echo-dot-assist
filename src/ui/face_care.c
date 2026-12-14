@@ -144,6 +144,63 @@ void sponge_draw(struct scene *s, float x, float y, float r)   /* yellow foam, a
     d_dot(s, x + 0.6f * r, y + 0.05f * r, 0.08f * r, 0xF9A825, 255);
 }
 
+/* One little story a minute, at the sleeping face's own pace. No extra frame timer. */
+int dream_draw(struct scene *s)
+{
+    if (!fun.dream_at) fun.dream_at = s->now + 8000;
+    long long age = s->now - fun.dream_at;
+    if (age < 0) return 0;
+    if (age >= 60000) {
+        fun.dream_kind = (fun.dream_kind + age / 60000) % 3;
+        fun.dream_at += age / 60000 * 60000;
+        age %= 60000;
+    }
+    if (age >= 12000) return 0;
+    float t = age / 12000.0f, q = fminf(1, fminf(t, 1 - t) * 8);
+    float u = s->h * 0.10f, x = 0.18f * s->w, y = (0.18f + 0.008f * sinf(t * 12.57f)) * s->h;
+    uint32_t sky = gfx_scale(0x293754, q), wool = gfx_scale(0xB1C4E4, q), gold = gfx_scale(0xF0BD67, q);
+    ids(PET0 + 860, PET0 + 940);
+    d_dot(s, x + 2.1f * u, y + 1.5f * u, 0.13f * u, sky, 255);
+    d_dot(s, x + 1.6f * u, y + 1.0f * u, 0.23f * u, sky, 255);
+    d_rect(s, x - 2.35f * u, y - 0.85f * u, x + 2.35f * u, y + u, 0.9f * u, sky, 255);
+    for (int i = -1; i <= 1; i++)
+        d_dot(s, x + i * u, y - 0.4f * u, (i ? 0.85f : 1.12f) * u, sky, 255);
+
+    if (fun.dream_kind == 0) {                                  /* a sheep hops the fence twice */
+        float p = fmodf(t * 2, 1), a = x - 1.55f * u * cosf(t * 6.2832f);
+        float dir = clampf(sinf(t * 6.2832f) * 5, -1, 1);
+        float b = y + (0.32f - 1.1f * powf(sinf(p * 3.1416f), 6)) * u;
+        for (int i = -1; i <= 1; i += 2) {
+            d_seg(s, x + i * 0.3f * u, y + 0.14f * u, x + i * 0.3f * u, y + 0.82f * u, 0.1f * u, gold, 255);
+            d_seg(s, a + i * 0.22f * u, b, a + i * 0.28f * u, b + 0.43f * u, 0.1f * u, wool, 255);
+        }
+        d_seg(s, x - 0.46f * u, y + 0.36f * u, x + 0.46f * u, y + 0.36f * u, 0.1f * u, gold, 255);
+        for (int i = -1; i <= 1; i++) d_dot(s, a + i * 0.24f * u, b, 0.31f * u, wool, 255);
+        d_dot(s, a, b - 0.14f * u, 0.3f * u, wool, 255);
+        d_dot(s, a + dir * 0.48f * u, b - 0.09f * u, 0.23f * u, gfx_scale(0x69779A, q), 255);
+        d_dot(s, a + dir * 0.55f * u, b - 0.13f * u, 0.055f * u, wool, 255);
+    } else if (fun.dream_kind == 1) {                          /* a tiny balloon drifts between clouds */
+        float a = x + (2 * t - 1) * 1.3f * u, b = y - (0.35f + 0.2f * sinf(t * 12.57f)) * u;
+        for (int i = -1; i <= 1; i += 2) {
+            d_dot(s, x + 1.55f * i * u, y + 0.35f * u, 0.25f * u, wool, 255);
+            d_dot(s, x + 1.24f * i * u, y + 0.42f * u, 0.18f * u, wool, 255);
+            d_seg(s, a + i * 0.3f * u, b + 0.3f * u, a + i * 0.14f * u, b + 0.85f * u, 0.045f * u, wool, 255);
+        }
+        d_dot(s, a, b, 0.54f * u, gfx_scale(0xDB759C, q), 255);
+        d_rect(s, a - 0.16f * u, b - 0.53f * u, a + 0.16f * u, b + 0.53f * u, 0.16f * u, gold, 255);
+        d_rect(s, a - 0.21f * u, b + 0.78f * u, a + 0.21f * u, b + 1.06f * u, 0.07f * u, gold, 255);
+    } else {                                                    /* a shooting star with a coloured tail */
+        for (int i = 6; i >= 0; i--) {
+            float p = t - i * 0.035f;
+            if (p < 0) continue;
+            float a = x + (2 * p - 1) * 1.65f * u, b = y + (0.28f - sinf(p * 3.1416f)) * u;
+            if (!i) sparkle(s, a, b, 0.47f * u, gold);
+            else d_dot(s, a, b, (0.15f - i * 0.018f) * u, gfx_scale(bright[i % 5], q * 0.72f), 255);
+        }
+    }
+    return t > 0.25f && t < 0.85f;
+}
+
 static void blanket(struct scene *s, float q)                  /* a patchwork quilt pulled up to its nose */
 {
     float w = s->w, h = s->h, top = h - (h - 0.80f * h) * q, cell = 0.12f * w;   /* up to its chin: under the mouth (0.70 h, a yawn to 0.76) */

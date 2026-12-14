@@ -84,6 +84,7 @@ struct face_fun {
     struct { float x, y, r; long long at; int heart; } puff[NPUFF]; int npuff;   /* bubbles, purred hearts */
     int sick; long long sick_at, immune_until, cheer_at, cough_at;   /* poorly since; well again for a while after medicine */
     int tucked, night_day; long long tuck_at, night_visit_at, night_smile_until;   /* lights out; tonight's goodnight visit */
+    long long dream_at; int dream_kind;                         /* next thought bubble, and what is in it */
     int petting; float pet_x, pet_y, pet_dist; long long pet_heart_at, pet_happy_at;   /* a stroke above the eyes */
     float hearts_q, happy_q;                                    /* the meters slid in (0 away .. 1 shown): only while wanted */
     float aside_l, aside_r;                                     /* the theme's pictures stepped aside, each side 0..1 */
@@ -140,6 +141,7 @@ void care_morning(struct scene *s, int night, int mins);
 long long care_due(struct scene *s);
 int care_moving(struct scene *s);
 void care_puff(struct scene *s, float x, float y, int heart);
+int dream_draw(struct scene *s);
 void care_draw(struct scene *s, int bedtime, int sleepy, float cx, float cy, uint32_t c);
 void care_meter(struct scene *s, float x);
 int care_attention(struct scene *s);
