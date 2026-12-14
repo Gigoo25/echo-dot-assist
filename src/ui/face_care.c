@@ -163,9 +163,15 @@ static void blanket(struct scene *s, float q)                  /* a patchwork qu
 #define SYNODIC 29.530588853
 static float moon_phase(void)                                  /* 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter */
 {
-    struct tm tm; face_tm(&tm);
-    double d = (difftime(mktime(&tm), (time_t)947182440) / 86400.0) / SYNODIC;
-    return (float)(d - floor(d));
+    static time_t minute = -1;
+    static float phase;
+    time_t now = face_time_override ? face_time_override : time(NULL);
+    if (minute != now / 60) {
+        minute = now / 60;
+        double d = difftime(now, (time_t)947182440) / (86400.0 * SYNODIC);
+        phase = (float)(d - floor(d));
+    }
+    return phase;
 }
 static void lit_span(float r, float yy, float ph, float *x0, float *x1)   /* the lit row at yy (from the middle) */
 {

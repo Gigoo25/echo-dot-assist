@@ -11,6 +11,13 @@ Firmware analysed: `donut_puffin` NS65741 / Fire OS 6574.1. Findings: [docs/FIND
 Legend: `[x]` done, `[~]` partly done (note says what is missing), `[ ]` open. **(device)** = needs the physical Echo.
 "Done" in phases 0–2 means done on the PC. Device unlocked + rooted 2026-09-21 (kamakiri-donut, boot-root); satellite installed and in daily use since, reachable over Wi-Fi (adb, push updates).
 
+## Echo Show pet — 2026-12-14
+
+- [x] Catch game: three glowing stars in a round earn a crown through the score and 0.1 happiness once, no penalty.
+  Interrupted drags release the sponge, and feeding and hunger use one fullness threshold. Start the music bar's
+  return on the exact deadline. Measure animated holiday pictures only mid-slide; cache moon phase by UTC minute.
+  PC: `build/ui_test --pet` (also in the full UI test). Device timing not measured.
+
 ## Phase 0 — Workspace (no device)
 
 - [x] Unpack OTA `payload.bin` (`tools/payload_dump.py`)

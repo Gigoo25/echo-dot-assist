@@ -687,6 +687,14 @@ satellite of its own has to run without its microphone (as a display) while hass
   smile. Below them: the clock, in Home Assistant's time zone (12-hour where the Echo's language is US, Canadian or
   Australian English), or what Music Assistant plays, with play/pause; tap it for the music. A request to the
   assistant, a ringing timer or a Drop In bring the face back from the music.
+- **Play with the pet.** Tap the forehead above the eyes to start a 20-second catch game. Tap anything falling
+  to score. Look for glowing gold stars: catch three to fill the three stars at the top, give the pet a little
+  happiness boost and see it wear a crown until the score disappears. Missed one? More fall, and you lose nothing.
+  Tap the forehead after a round to play again, or stroke it slowly to pet it.
+- **Look after the pet.** Drag food or medicine from the pouch to its mouth. If a sponge peeks out instead,
+  scrub the face with it. For a mess, drag a bag from the left onto it, then take the bag to the bin.
+  Tap the moon to tuck the pet in. When you see sparkling dust at the bottom, tap it and then tap the door
+  for a surprise visitor.
 - **Music on the screen** (Screen page, "Music on the screen while it plays", off by default): while a track from Music
   Assistant plays, the Playing tab (the big cover) shows instead, until the music stops. **In place of the face** replaces
   only the face: an app in front (Kiosk Satellite, a dashboard) stays. **In place of the home app too** also comes over the

@@ -19,7 +19,7 @@
  * and how long frames take (on the PC: the Echo Show's A53 is roughly 10x slower).
  *   ui_test [dir]     also writes the frames named as PPM into dir
  */
-#include "../../src/ui/ui.h"                               /* (the scene's state, to look at) */
+#include "../../src/ui/face_int.h"                               /* (the scene's state, to look at) */
 #include "../../src/third_party/qrcodegen/qrcodegen.h"
 #include <assert.h>
 #include <math.h>
@@ -105,7 +105,7 @@ static int sent_prefix(const char *l) { for (int i = 0; i < nsent; i++) if (!str
 static int front_last(void) { int f = -1; for (int i = 0; i < nsent; i++) if (!strncmp(sent[i], "front ", 6)) f = atoi(sent[i] + 6); return f; }
 
 static double secs(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
-static int frames, drawn_px; static double t_inc, t_full, worst;
+static int frames; static long long drawn_px; static double t_inc, t_full, worst;
 
 static void ppm(const char *name, const uint32_t *px)
 {
@@ -229,19 +229,75 @@ static int image_at(const struct ui_image *im, int *x, int *y)
     return -1;
 }
 
+static void pet_test(void)
+{
+    face_time_override = 1768478400;
+    fun = (struct face_fun){ .sep = 1, .treat_th = -1 };
+    fun.dirt = 0.5f;
+    run(1000);
+    int x = POUCH_X * W, y = (POUCH_Y - 0.03f) * H;
+    scene_touch(S, TOUCH_DOWN, x, y, now);
+    scene_touch(S, TOUCH_MOVE, x - 80, y, now += 50);
+    frame();
+    assert(fun.sponge_held);
+    msg("p+ active-start"); run(100);
+    scene_touch(S, TOUCH_UP, x - 80, y, now);
+    msg("p- active-start"); run(300);
+    assert(!fun.sponge_held && !fun.follow && !care_moving(S));
+
+    fun.dirt = 0; fun.full = 0.92f; fun.wants = 1;
+    run(800);
+    drag(x, y, W / 2, H * 0.7f, 10, 16);
+    assert(!fun.wants && fun.full >= PET_FULL);
+    run(4200);
+
+    tap(W / 2, H * 0.16f);
+    assert(fun.game_at && !fun.score && !fun.stars);
+    fun.happy = 0.5f;
+    for (int i = 0; i < NGAME; i++) {
+        fun.item[i].x = 0.5f;
+        fun.item[i].y = 0.45f;
+    }
+    for (int i = 0; i < STAR_GOAL + 1; i++) tap(W / 2, H * 0.45f);
+    assert(fun.stars == STAR_GOAL && fun.score == STAR_GOAL + 1);
+    assert(fabsf(fun.happy - 0.64f) < 0.001f);   /* four taps at 0.01 each, one bonus of 0.1 */
+    ppm("pet_crown", inc);
+    now = fun.game_at + GAME_MS; frame();
+    assert(!fun.game_at && fun.end_until > now);
+    tap(W / 2, H * 0.16f);
+    assert(fun.game_at && !fun.stars && !fun.score);
+
+    msg("p+ active-start"); run(100); msg("p- active-start");
+    msg("mc 35 0 play,pause off 0"); msg("mt Pet song"); msg("mp 2 0 10000 1000");
+    frame();
+    now += 5300; frame();   /* exactly when the bar starts rolling back */
+    assert(face_due(S) == now + 16);
+    msg("mx");
+    face_time_override = 1797249600;   /* Advent: slide the town out and back */
+    fun.poo[0].out = 1; fun.poo[0].at = now;
+    run(2000); assert(fun.aside_l == 1);
+    fun.poo[0].out = 0;
+    run(2000); assert(fun.aside_l == 0);
+    face_time_override += 9 * 3600;
+    run(300); ppm("pet_moon", inc);
+}
+
 int main(int argc, char **argv)
 {
-    shots = argc > 1 ? argv[1] : NULL;
+    int pet_only = argc > 1 && !strcmp(argv[1], "--pet");
+    shots = argc > 1 && !pet_only ? argv[1] : NULL;
     setenv("TZ", "UTC0", 1);
+    face_time_override = 1768478400;   /* noon UTC, away from holidays: no Advent or sleep animation in the idle check */
     S = scene_new(W, H, BAND, &plat, NULL, now);
     scene_top(S, UI_HOME_PKG, now);
     msg("name Echo Show 5 fdd111"); msg("act both volume keys"); msg("web http://10.0.0.5:28931"); msg("ev 40"); msg("home -");
     assert(nlaunched == 0);                                       /* no home app: the face */
+    if (pet_only) { pet_test(); scene_free(S); puts("pet: ok"); return 0; }
 
     nsent = 0; msg("ping 7"); assert(sent_has("pong 7"));      /* hassmic's: this UI's main loop goes on */
     /* the still face: frames only for blinks, glances and the clock */
     run(300);
-    int f0 = frames, px0 = drawn_px;
+    int f0 = frames; long long px0 = drawn_px;
     run(20000);
     printf("idle face: %d frames in 20 s, %.0f px each\n", frames - f0, (double)(drawn_px - px0) / (frames - f0 ? frames - f0 : 1));
     assert(frames - f0 < 20000 / 33 / 2);                       /* far from every frame */
@@ -1200,10 +1256,10 @@ int main(int argc, char **argv)
         msg("tl 0"); WSTEP(700); assert(S->wd.nt == 0 && k == 0);
         /* touches over our own screen: the layer's, nothing under it gets them; a tap takes the words away */
         FRESH(); msg("wo 1 1 8"); msg("wh Licht an"); msg("wr Erledigt"); msg("ws -1"); WSTEP(300); assert(k == 1);
-        { long long poke = S->face.poke_at; nsent = 0; tap(W / 2, H / 2);      /* on the eyes, under the words */
-          assert(S->face.poke_at == poke && sent_has("words clear") && !S->wd.heard[0]);
+        { int plays = fun.plays; nsent = 0; tap(W / 2, H / 2);      /* on the pet, under the words */
+          assert(fun.plays == plays && sent_has("words clear") && !S->wd.heard[0]);
           WSTEP(700); assert(k == 0);
-          tap(W / 2, H / 2); assert(S->face.poke_at != poke); }      /* gone: the eyes have it again */
+          tap(W / 2, H / 2); assert(fun.plays == plays + 1); }      /* gone: the pet has it again */
         /* the running timers: tapped away until their list changes */
         msg("tl 1\t65000 300 1 Pizza"); WSTEP(300); assert(k == 1 && S->wd.pic == 3);
         nsent = 0; tap(W / 2, H / 2); WSTEP(700); assert(k == 0 && S->wd.timers_hidden && sent_prefix("timers hide "));
@@ -1246,9 +1302,9 @@ int main(int argc, char **argv)
         scene_top(S, "org.example.app", now); run(100);
         /* words just coming (alpha under half): a tap is still the face's */
         msg("home -"); run(100); scene_top(S, UI_HOME_PKG, now); run(100); WSTEP(700); assert(k == 0);
-        { long long poke = S->face.poke_at; msg("wh Neu"); msg("ws -1"); k = scene_words(S, now, &a, &nx);
+        { int plays = fun.plays; msg("wh Neu"); msg("ws -1"); k = scene_words(S, now, &a, &nx);
           assert(k >= 1 && a < 0.5f); nsent = 0; tap(W / 2, H / 2);
-          assert(S->face.poke_at != poke && !sent_has("words clear")); }
+          assert(fun.plays == plays + 1 && !sent_has("words clear")); }
         msg("wh "); msg("ws -1"); WSTEP(700);
         /* the panel grabbable (the Echo): over an app the words want it, and while it is theirs a tap is theirs; a ring
          * there needs no bring-up, its Stop is tapped where it is */
@@ -1367,6 +1423,7 @@ int main(int argc, char **argv)
       S->m.tab = 2; msg("mp 0 0 200000 1000"); run(6000);
       assert(nlaunched == nl + 1 && S->view == V_MUSIC && !S->mp_auto && S->own_asked && !S->mp_app[0]); }
 
+    FRESH(); pet_test();
     printf("frames %d, dirty %.0f px a frame on average; drawing dirty-only %.3f ms a frame (worst %.3f), whole %.3f ms\n",
            frames, (double)drawn_px / frames, t_inc / frames * 1000, worst * 1000, t_full / frames * 1000);
     scene_free(S);

@@ -563,6 +563,7 @@ static int act(struct scene *s, int a, int arg, int ev)        /* 1: the hit too
 /* what the finger is on is no more (gone from what shows, or our screen no longer in front): that touch does nothing */
 static void let_go(struct scene *s)
 {
+    if (s->pact == A_FUN || s->pact == A_POKE) face_cancel_drag();
     s->pressed = s->dragging = s->slide = 0; s->longd = 1;
     s->m.seek_drag = s->m.vol_drag = 0; s->m.spk_drag = 0; s->dr.vol_drag = 0;
 }

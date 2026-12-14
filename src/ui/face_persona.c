@@ -30,7 +30,7 @@ int fav_treat(int k)             /* eaten at least twice, and more than any othe
 void feed(struct scene *s, int k)        /* a treat in the mouth: munched, the tummy fuller, a burp when full */
 {
     fun.full = fminf(1, fun.full + 0.25f); fun.meter_until = s->now + 4500;   /* a heart a treat: four from empty */
-    if (fun.full >= 0.95f) { fun.burp_at = s->now + 2700; fun.wants = 0; }
+    if (fun.full >= PET_FULL) { fun.burp_at = s->now + 2700; fun.wants = 0; }
     if (k >= 0 && k < NTREAT) fun.fav[k]++;
     happy_add(s, 0.06f); fun.dirt = fminf(1, fun.dirt + 0.03f);   /* glad, and a messy eater */
     if (++fun.eaten < 2) return;                                /* what goes in comes out: a poop a while after every second treat */
@@ -114,7 +114,7 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
             fun.meal_key = key;
         }
     }
-    if (fun.full < PECKISH) fun.wants = 1; else if (fun.full >= 0.95f) fun.wants = 0;
+    if (fun.full < PECKISH) fun.wants = 1; else if (fun.full >= PET_FULL) fun.wants = 0;
     int playing = s->music && s->mstate == 1;
     if (playing && !fun.was_playing) fun.groove_seed = (int)(frand(s) * (G_COUNT - 1));   /* each song its own order of grooves */
     if (playing && !fun.was_playing && idle && !sleepy && !bedtime && s->now >= fun.until) mood(s, F_WAKE, 900);   /* music on: it perks up */

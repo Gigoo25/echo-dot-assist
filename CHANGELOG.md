@@ -2,6 +2,12 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-14 — Echo Show pet
+
+- Tap above the eyes to play catch. Catch three glowing stars in one round to earn a crown and cheer up the pet.
+- An interrupted bath no longer leaves the sponge stuck. A hungry pet accepts the last bite, and the music bar
+  rolls away on time.
+
 ## 2026-12-08 — Three small fixes found by the tests
 
 - **Deleting microWakeWord models one after the other no longer switches the wake word engine back to Amazon's**

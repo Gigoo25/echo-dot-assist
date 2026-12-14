@@ -36,6 +36,8 @@ enum { G_NONE, G_BOP, G_SWAY, G_TILT, G_BLISS, G_BANG, G_COUNT };
 enum { PI_NONE, PI_MED, PI_SPONGE, PI_TREAT };
 #define NPUFF 12                                /* bubbles and purred hearts in the air at once */
 #define NPOO 3                                  /* poops on screen at most, each in a place of its own */
+#define PET_FULL 0.95f
+#define STAR_GOAL 3
 #define GAME_MS 20000
 #define NGAME 8
 #define RX(px, py) (x + (px) * c - (py) * sn)   /* a point turned by the angle whose cos, sin are c, sn, about x, y */
@@ -47,7 +49,7 @@ struct face_fun {
     long long taps[10]; int ntap;
     int follow; float fx, fy;
     float lastx; int dir; long long revs[8];             /* tickle: the finger turning back and forth */
-    long long game_at, end_until; int score;            /* the catch game */
+    long long game_at, end_until; int score, stars;     /* the catch game */
     struct { float x, y, v, ph; long long pop_at; int alive; } item[NGAME];
     int treat_held; float tx, ty; long long treat_back;  /* the treat, held, or eaten until treat_back */
     int held_long;                                      /* an eye held (heart eyes): its letting go is no tap */
@@ -94,6 +96,7 @@ extern int tst_kind, tst_two, tst_gait;   /* the test page's pick for the next v
 void soon(long long *due, long long t, long long now);
 int story(int left);
 void mood(struct scene *s, int m, long long ms);
+extern time_t face_time_override;
 void face_tm(struct tm *tm);
 
 /* face_draw.c: the shapes (each the next id of ids()) */

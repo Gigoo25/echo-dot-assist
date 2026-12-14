@@ -154,7 +154,7 @@ static long long toast_due(struct scene *s)                    /* moving: every 
     long long t = s->now - toast_at;
     if (t < 0 || t >= TOAST_MS) return 0;
     long long back = TOAST_MS - (long long)(T_DROP + T_ROLL);
-    if (t < (long long)T_IN || t > back) return s->now + 16;
+    if (t < (long long)T_IN || t >= back) return s->now + 16;
     return toast_at + back;
 }
 void soon(long long *due, long long t, long long now) { if (t > now && (!*due || t < *due)) *due = t; }
@@ -345,7 +345,7 @@ static void game_spawn(struct scene *s, int i, int first)
 }
 static void game_start(struct scene *s)
 {
-    fun.game_at = s->now; fun.score = 0; fun.end_until = 0;
+    fun.game_at = s->now; fun.score = fun.stars = 0; fun.end_until = 0;
     for (int i = 0; i < NGAME; i++) game_spawn(s, i, 1);
 }
 static float item_x(struct scene *s, int i) { return (fun.item[i].x + 0.02f * sinf(s->now / 500.0f + fun.item[i].ph)) * s->w; }
@@ -355,7 +355,14 @@ static int catch_at(struct scene *s, float px, float py)   /* a falling one unde
     for (int i = 0; i < NGAME; i++) {
         if (!fun.item[i].alive) continue;
         float dx = px - item_x(s, i), dy = py - fun.item[i].y * s->h;
-        if (dx * dx + dy * dy < r * r) { fun.item[i].alive = 0; fun.item[i].pop_at = s->now; fun.score++; mood(s, F_SMILE, 600); return 1; }
+        if (dx * dx + dy * dy < r * r) {
+            fun.item[i].alive = 0; fun.item[i].pop_at = s->now; fun.score++;
+            if (i < STAR_GOAL && fun.stars < STAR_GOAL && ++fun.stars == STAR_GOAL) {
+                happy_add(s, 0.1f);
+                mood(s, F_HEARTS, 1500);
+            } else mood(s, F_SMILE, 600);
+            return 1;
+        }
     }
     return 0;
 }
@@ -729,7 +736,29 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
             }
         }
     }
-    if (fun.game_at || s->now < fun.end_until) {               /* what was caught: a star each, along the top right (no words) */
+    if (fun.game_at || s->now < fun.end_until) {
+        /* The first three lanes win ties in catch_at: draw their stars on top, too. */
+        ids(PET0 + 820, PET0 + 860);
+        if (fun.stars < STAR_GOAL) {
+            for (int i = 0; i < STAR_GOAL; i++) {
+                float x = w / 2 + (i - 1) * 0.07f * h;
+                sparkle(s, x, 0.08f * h, 0.028f * h, i < fun.stars ? 0xFFD23F : 0x596479);
+                if (!fun.game_at || !fun.item[i].alive) continue;
+                x = item_x(s, i);
+                float y = fun.item[i].y * h, r = h * (0.054f + 0.006f * sinf(s->now / 160.0f + i));
+                d_dot(s, x, y, 1.25f * r, 0xFFD23F, 100);
+                sparkle(s, x, y, r, 0xFFD23F);
+                sparkle(s, x, y, r * 0.5f, 0xFFFFFF);
+            }
+        } else {
+            float x = w / 2, y = h * (0.13f + 0.008f * sinf(s->now / 200.0f)), r = 0.055f * h;
+            for (int i = -1; i <= 1; i++)
+                d_tri(s, x + (i - 0.65f) * r, y, x + (i + 0.65f) * r, y,
+                      x + i * 1.7f * r, y - (i ? 1.2f : 1.7f) * r, 0xFFD23F, 255);
+            d_rect(s, x - 1.65f * r, y - 0.3f * r, x + 1.65f * r, y + 0.2f * r, 0.15f * r, 0xFFAA23, 255);
+            heart(s, x, y - 0.4f * r, 0.4f * r, 0xFF4278);
+        }
+        /* A point for every catch, stars included. */
         ids(560, 600);
         int n = fun.score < 20 ? fun.score : 20;
         float pop = fun.game_at ? 1 : 1 + 0.25f * fabsf(sinf((s->now - fun.end_until) / 150.0f));   /* the game over: they twinkle */
@@ -812,6 +841,12 @@ static void clock_text(struct scene *s, char *out, size_t n)
     else snprintf(out, n, "%02d:%02d", tm.tm_hour, tm.tm_min);
 }
 
+void face_cancel_drag(void)
+{
+    fun.follow = fun.petting = fun.held_long = 0;
+    fun.treat_held = fun.sponge_held = fun.bag_held = fun.carry = 0;
+}
+
 /* the eyes and the mouth; returns whether anything still moves */
 static int eyes(struct scene *s, int m, float dt)
 {
@@ -825,7 +860,7 @@ static int eyes(struct scene *s, int m, float dt)
     int week, left, th = theme(&now_tm, &week, &left), idle = m == M_IDLE, sleepy = idle && night, deco = dresses(m);
     int bedtime = night;                                        /* no treats at night, even woken by a tap */
     if (bedtime) fun.treat_held = 0;
-    if (!idle) { fun.follow = 0; fun.treat_held = 0; fun.game_at = 0; fun.bag_held = 0; fun.carry = 0; fun.armed = 0; fun.lift = 0; }
+    if (!idle) { face_cancel_drag(); fun.game_at = 0; fun.armed = fun.lift = 0; }
     moving |= princess_update(s, idle && !fun.game_at);         /* a princess visiting, out of the magic door */
     door_update(s, idle && !bedtime && !fun.game_at);
     if (fun.door_open_at || (fun.door_side && !fun.door_hidden && s->now - fun.door_at < 1000)) moving = 1;
@@ -1024,7 +1059,9 @@ static int eyes(struct scene *s, int m, float dt)
         if (fabsf(tl - fun.aside_l) > 0.01f || fabsf(tr - fun.aside_r) > 0.01f) moving = 1;
         else { fun.aside_l = tl; fun.aside_r = tr; }
         ids(100, 200); if (!fun.game_at) particles(s, th);
-        if (fun.aside_l > 0.001f || fun.aside_r > 0.001f) { aside_measure(w); decor(s, th, week, left); }   /* (a dry run: its size) */
+        if ((fun.aside_l > 0 && fun.aside_l < 1) || (fun.aside_r > 0 && fun.aside_r < 1)) {
+            aside_measure(w); decor(s, th, week, left);          /* animated bounds matter only mid-slide */
+        }
         aside(w, h, fun.aside_l, fun.aside_r);
         ids(200, 420); decor(s, th, week, left);
         aside_off();
@@ -1312,7 +1349,7 @@ int face_act(struct scene *s, int a, int arg, int ev)
         } else if (arg == 3) {                              /* the hearts or the pouch: out comes a snack for a while (full: it shakes its head) */
             if (ev != EV_TAP && ev != EV_DROP) return 0;
             if (poo_left()) mood(s, F_YUCK, 1500);             /* not with that lying about */
-            else if (fun.full >= 0.9f) { mood(s, F_FULL, 1500); fun.meter_until = s->now + 2000; fun.offer_until = 0; }
+            else if (fun.full >= PET_FULL) { mood(s, F_FULL, 1500); fun.meter_until = s->now + 2000; fun.offer_until = 0; }
             else { fun.offer_until = s->now + 15000; if (s->now < fun.treat_back) fun.treat_back = s->now; }
             fun.happy_pulse = s->now;                           /* (and the faces show how it feels) */
         } else if (arg == 2) {                              /* the treat: to the mouth, eaten; let go elsewhere, back */
@@ -1323,7 +1360,7 @@ int face_act(struct scene *s, int a, int arg, int ev)
                     if (fabsf(px - s->w / 2.0f) < 0.14f * s->w && fabsf(py - 0.7f * s->h) < 0.2f * s->h) {
                         if (fun.sick) { care_cure(s); fun.treat_back = s->now + 1500; }   /* the medicine: bleh, then well */
                         else if (poo_left()) mood(s, F_YUCK, 1700);     /* poops about: it eats nothing until they are in the trash */
-                        else if (fun.full >= 0.9f) { mood(s, F_FULL, 1700); fun.meter_until = s->now + 2500; }   /* full: no thanks, back it goes */
+                        else if (fun.full >= PET_FULL) { mood(s, F_FULL, 1700); fun.meter_until = s->now + 2500; }   /* full: no thanks, back it goes */
                         else { mood(s, F_MUNCH, 2400); fun.treat_back = s->now + 4000; fun.need_pick = 1; feed(s, fun.treat_kind); fun.offer_until = 0; }
                     }
                     fun.treat_held = 0; fun.follow = 0;

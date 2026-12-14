@@ -34,6 +34,7 @@ void aside(float w, float h, float left, float right)
 {
     as_meas = 0; as_mid = w / 2; as_t[0] = left; as_t[1] = right; (void)h;
     for (int sd = 0; sd < 2; sd++) {                            /* off its own edge, whole: back in as it was once there is room */
+        if (as_t[sd] == 1) continue;   /* fully hidden: skip its shapes, keeping their ids */
         float bw = bb[sd][2] - bb[sd][0];
         if (bw <= 0) { as_t[sd] = 0; continue; }
         as_k[sd] = 1; as_dy[sd] = 0;
@@ -54,6 +55,7 @@ void d_rect(struct scene *s, float x0, float y0, float x1, float y1, float r, ui
     if (as_meas) { as_grow(x0, y0, x1, y1); return; }
     if (as_on) {
         int sd = as_side((x0 + x1) / 2);
+        if (as_t[sd] == 1) { nid(); return; }
         x0 = AX(x0, sd); x1 = AX(x1, sd); y0 = AY(y0, sd); y1 = AY(y1, sd); r *= AK(sd);
     }
     int id = nid();
@@ -73,6 +75,7 @@ static void d_poly(struct scene *s, const float *xy, int n, uint32_t rgb, int a)
     if (as_on && n <= 4) {
         float mx = 0; for (int i = 0; i < n; i++) mx += xy[2 * i];
         int sd = as_side(mx / n);
+        if (as_t[sd] == 1) { nid(); return; }
         if (xy != z) { for (int i = 0; i < 2 * n; i++) z[i] = xy[i]; xy = z; }
         for (int i = 0; i < n; i++) { z[2 * i] = AX(z[2 * i], sd); z[2 * i + 1] = AY(z[2 * i + 1], sd); }
     }
@@ -100,7 +103,11 @@ void d_arc(struct scene *s, float x, float y, float r, float t, float a0, float 
 {
     if (zk != 1) { x = ZX(x); y = ZY(y); r *= zk; t *= zk; }
     if (as_meas) { as_grow(x - r, y - r, x + r, y + r); return; }
-    if (as_on) { int sd = as_side(x); x = AX(x, sd); y = AY(y, sd); r *= AK(sd); t *= AK(sd); }
+    if (as_on) {
+        int sd = as_side(x);
+        if (as_t[sd] == 1) { nid(); return; }
+        x = AX(x, sd); y = AY(y, sd); r *= AK(sd); t *= AK(sd);
+    }
     int id = nid();
     if (id) arc(s, id, x, y, r, t, a0, a1, rgb, a);
 }

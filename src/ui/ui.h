@@ -288,6 +288,7 @@ int  face_setup(struct scene *s);                               /* the setup scr
 int  face_view(struct scene *s, float dt);                      /* still moving */
 long long face_due(struct scene *s);
 int  face_act(struct scene *s, int a, int arg, int ev);
+void face_cancel_drag(void);
 int  face_mode(struct scene *s);
 struct tm;
 void ui_date(char *out, size_t cap, const struct tm *tm, const char *lang);    /* lang.c: "Miercuri, 11 noiembrie" */
