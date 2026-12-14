@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Echo Show face, live in a browser: runs build/facelive (make build/facelive) and serves http://127.0.0.1:8765.
-   Fonts: argv[1], else build/fonts, else the firmware's (firmware/<model>/rootfs/system/fonts)."""
+   Fonts: argv[1], else build/fonts, else the firmware's (firmware/<model>/rootfs/system/fonts), then Nix's Roboto."""
 import glob, http.server, os, subprocess, sys, threading, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -8,29 +8,43 @@ W, H = 960, 470
 
 def _fonts():
     if len(sys.argv) > 1:
-        return sys.argv[1]
-    cands = [os.path.join(ROOT, "build", "fonts")] + sorted(glob.glob(os.path.join(ROOT, "firmware", "*", "rootfs", "system", "fonts")))
+        cands = [sys.argv[1]]
+    else:
+        cands = [os.path.join(ROOT, "build", "fonts")]
+        cands += sorted(glob.glob(os.path.join(ROOT, "firmware", "*", "rootfs", "system", "fonts")))
+        cands += [os.path.join(p, "share/fonts/truetype") for p in os.environ.get("buildInputs", "").split()]
+        cands += sorted(glob.glob("/nix/store/*-roboto-*/share/fonts/truetype"))
     for d in cands:
-        if os.path.exists(os.path.join(d, "Roboto-Regular.ttf")):
+        if all(os.path.isfile(os.path.join(d, f"Roboto-{weight}.ttf")) for weight in ("Regular", "Bold")):
             return d
-    raise SystemExit("facelive: no Roboto fonts; pass a font dir (Roboto-Regular.ttf, Roboto-Bold.ttf)")
+    where = f" in {sys.argv[1]}" if len(sys.argv) > 1 else ""
+    raise SystemExit(f"facelive: need Roboto-Regular.ttf and Roboto-Bold.ttf{where}; pass a font directory or add roboto to nix-shell")
 
 proc = subprocess.Popen([os.path.join(ROOT, "build", "facelive"), _fonts()],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
 lock = threading.Lock()
 
+class RendererStopped(Exception):
+    pass
+
+def write_line(line):
+    try:
+        proc.stdin.write((line + "\n").encode())
+    except BrokenPipeError:
+        raise RendererStopped from None
+
 def send(line):
     with lock:
-        proc.stdin.write((line + "\n").encode())
+        write_line(line)
 
 def frame():
     with lock:
-        proc.stdin.write(b"f\n")
+        write_line("f")
         buf = bytearray()
         while len(buf) < W * H * 4:
             chunk = proc.stdout.read(W * H * 4 - len(buf))
             if not chunk:
-                raise SystemExit("facelive stopped")
+                raise RendererStopped
             buf += chunk
         return bytes(buf)
 
@@ -189,15 +203,21 @@ let down=false;
 c.onpointerdown=e=>{down=true;c.setPointerCapture(e.pointerId);const[x,y]=pos(e);post(`/t?e=d&x=${x}&y=${y}`)};
 c.onpointermove=e=>{if(!down)return;const[x,y]=pos(e);post(`/t?e=m&x=${x}&y=${y}`)};
 c.onpointerup=c.onpointercancel=e=>{if(!down)return;down=false;const[x,y]=pos(e);post(`/t?e=u&x=${x}&y=${y}`)};
-async function loop(){try{const r=await fetch('/frame');img.data.set(new Uint8Array(await r.arrayBuffer()));g.putImageData(img,0,0)}catch(e){}setTimeout(loop,30)}
+async function loop(){try{const r=await fetch('/frame');if(!r.ok){c.replaceWith(await r.text());return}img.data.set(new Uint8Array(await r.arrayBuffer()));g.putImageData(img,0,0)}catch(e){}setTimeout(loop,30)}
 loop();
 </script></body></html>"""
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
-    def reply(self, body, ctype):
-        self.send_response(200)
+    def handle(self):
+        try:
+            super().handle()
+        except RendererStopped:
+            self.reply(f"Face renderer stopped (status {proc.wait()}). Restart the preview.".encode(), "text/plain", 503)
+
+    def reply(self, body, ctype, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -225,11 +245,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self.reply(b"ok", "text/plain")
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
-print("Echo Show face, live: open http://127.0.0.1:8765  (Ctrl-C to stop)")
 try:
-    srv.serve_forever()
+    frame()     # Don't advertise the preview until the renderer has loaded both fonts and drawn once.
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as srv:
+        print("Echo Show face, live: open http://127.0.0.1:8765  (Ctrl-C to stop)", flush=True)
+        srv.serve_forever()
+except RendererStopped:
+    raise SystemExit(f"facelive: renderer exited at startup (status {proc.wait()})")
 except KeyboardInterrupt:
     pass
 finally:
     proc.kill()
+    proc.wait()
