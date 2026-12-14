@@ -699,7 +699,11 @@ satellite of its own has to run without its microphone (as a display) while hass
   a balloon float by or a shooting star cross the sky. Each dream lasts twelve seconds, with a new one each
   minute. They're silent. Touch the face to stir the pet. At night a forehead tap won't start the catch game.
 - **Expressions.** By day, hold an eye for heart eyes or rub back and forth to tickle the pet. A little smile
-  or frown tells you when it's especially happy or sad.
+  or frown tells you when it's especially happy or sad. Stroke the forehead slowly and watch it lean in,
+  then relax as you lift your finger. Bring a treat close to see its eyes widen. It licks its lips after a bite
+  and keeps a smile for a while. Win the crown for starry eyes.
+- **While you're away.** By day it breathes gently, sometimes follows a butterfly or waves a paw. Play with it
+  a few times and you may catch a cheeky wink. Before bed it can nod off and wake with a start.
 - **Music on the screen** (Screen page, "Music on the screen while it plays", off by default): while a track from Music
   Assistant plays, the Playing tab (the big cover) shows instead, until the music stops. **In place of the face** replaces
   only the face: an app in front (Kiosk Satellite, a dashboard) stays. **In place of the home app too** also comes over the

@@ -4,6 +4,10 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-14 — Echo Show pet
 
+- The pet breathes, follows butterflies and waves a paw. Look for puppy eyes, a cheeky wink after playing,
+  starry eyes after winning the crown and a lingering smile after a snack or a stroke. Try the Expressions
+  buttons in the browser preview.
+
 - At bedtime the pet dreams of a jumping sheep, a balloon ride and a shooting star. Touch the face to stir it.
   A tap above the eyes no longer starts a game at night.
 - A happy pet smiles, a sad one frowns. Watch the eyes when you tickle it or it cheers. Hold an eye by day

@@ -23,7 +23,7 @@ enum { S_ANGEL, S_ROAD, S_TOWN, S_SHEPHERDS, S_STAR, S_NATIVITY };
 enum { F_NONE, F_WINK_L, F_WINK_R, F_SMILE, F_GIGGLE, F_DIZZY, F_HEARTS, F_SURPRISE, F_WAKE, F_TICKLE, F_CROSS, F_SNEEZE,
        F_MUNCH, F_CHEER, F_FULL, F_BURP, F_STRETCH, F_YAWN, F_NOD, F_LOOK, F_WHISTLE, F_DOZE,
        F_WAVE, F_CONTENT, F_GRUMPY, F_YUCK,
-       F_CURIOUS, F_SHY, F_HICCUP, F_SING, F_PET, F_BATH, F_SIGH };
+       F_CURIOUS, F_SHY, F_HICCUP, F_SING, F_PET, F_BATH, F_SIGH, F_PUPPY, F_TRICK, F_BLISS, F_JOY, F_FLUTTER, F_TASTE, F_EAGER };
 /* the music's grooves, one after another while it plays (face.c eyes()) */
 enum { G_NONE, G_BOP, G_SWAY, G_TILT, G_BLISS, G_BANG, G_COUNT };
 #define NTREAT 40                               /* treat kinds (face_scenes.c TK_*) at most */
@@ -55,6 +55,7 @@ struct face_fun {
     int held_long;                                      /* an eye held (heart eyes): its letting go is no tap */
     int treat_kind, treat_th, need_pick;                /* the treat out now, for which theme */
     float sep;                                          /* the eyes' distance */
+    long long warm_until; int breathing;                 /* a smile after care; small breaths between glances */
     int ambient;                                        /* decorations moving: frames now and then */
     int pw_kind, pw_dir; long long pw_start, pw_dur;   /* a princess visiting: which, which way, since when, how long */
     int pw_on, pw_phase; float pw_x, pw_from;                   /* one on screen now, where (fraction of w) for the eyes to follow */

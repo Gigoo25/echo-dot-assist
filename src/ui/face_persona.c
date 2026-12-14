@@ -95,8 +95,8 @@ int coming_back(struct scene *s, int ev)
 }
 void welcome(struct scene *s)            /* played with a lot today: a happy bounce; else it perks up */
 {
-    if (fun.mood == F_MUNCH || fun.mood == F_FULL || fun.mood == F_DIZZY || fun.mood == F_HEARTS) return;
-    if (fun.plays >= 8) mood(s, F_CHEER, 1500); else mood(s, F_WAKE, 900);
+    if (fun.mood == F_PET || fun.mood == F_MUNCH || fun.mood == F_FULL || fun.mood == F_DIZZY || fun.mood == F_HEARTS) return;
+    if (fun.plays >= 8) mood(s, F_JOY, 2300); else mood(s, F_WAKE, 900);
 }
 /* each frame before the eyes: the tummy, the day, Alexa coming and going, and what it does by itself */
 void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleepy)
@@ -134,13 +134,20 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
     }
     int free = s->now >= fun.until && !fun.pw_on && !fun.game_at && !fun.follow && !fun.treat_held;
     if (fun.burp_at && s->now >= fun.burp_at && free) { fun.burp_at = 0; mood(s, F_BURP, 1100); return; }
-    if (!free || bedtime) return;                               /* (woken at night: nothing of its own) */
+    if (!free || bedtime || s->down) return;                               /* (woken at night: nothing of its own) */
     if (fun.sick) {                                             /* poorly: a sneeze or a sigh now and then, nothing else */
         if (s->now >= fun.cough_at) {
             mood(s, frand(s) < 0.6f ? F_SNEEZE : F_SIGH, 1800);
             fun.cough_at = s->now + 12000 + (long long)(frand(s) * 10000);
         }
         return;
+    }
+    /* Follow through only if nothing else took its place. Never replay a reaction after a long absence. */
+    if (s->now - fun.until < 400) {
+        if (fun.mood == F_MUNCH) { mood(s, F_TASTE, 850); return; }
+        if (fun.mood == F_TASTE || fun.mood == F_BURP) { mood(s, F_BLISS, 1500); return; }
+        if (fun.mood == F_JOY) { mood(s, F_CONTENT, 1000); return; }
+        if (fun.mood == F_PET) { mood(s, F_BLISS, 2000); return; }
     }
     if (fun.poo_owed && fun.poo_due && s->now >= fun.poo_due && poo_left() < NPOO) { poo_drop(s); return; }
     if (poo_count() && fun.yuck_at && s->now >= fun.yuck_at) {  /* left lying about: yuck, sooner the more there are */
@@ -151,12 +158,19 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
     int mins = tm->tm_hour * 60 + tm->tm_min;
     if (mins >= 19 * 60 + 15) {                                 /* evening: getting sleepy, a yawn now and then */
         if (!fun.yawn_at || fun.yawn_at > s->now + 90000) fun.yawn_at = s->now + 15000;
-        if (s->now >= fun.yawn_at) { mood(s, F_YAWN, 2400); fun.yawn_at = s->now + 35000 + (long long)(frand(s) * 35000); }
+        if (s->now >= fun.yawn_at) {
+            if (mins >= 19 * 60 + 40 && fun.mood != F_DOZE) mood(s, F_DOZE, 3100);
+            else mood(s, F_YAWN, 2400);
+            fun.yawn_at = s->now + 35000 + (long long)(frand(s) * 35000);
+        }
     } else if (s->now - fun.touch_at > BORED_MS && !(s->music && s->mstate == 1)) {   /* nobody about: bored */
         if (s->now >= fun.bored_at) {
-            static const int what[] = { F_YAWN, F_LOOK, F_WHISTLE, F_DOZE };
-            int k = (int)(frand(s) * 4) % 4;
-            mood(s, what[k], k == 0 ? 2400 : 3000);
+            static const int what[] = { F_YAWN, F_LOOK, F_WHISTLE, F_DOZE, F_FLUTTER, F_WAVE, F_PUPPY, F_TRICK };
+            int k = (int)(frand(s) * 8) % 8;
+            if (what[k] == fun.mood) k = (k + 1) % 8;
+            int next = what[k];
+            if (next == F_TRICK && fun.plays < 4) next = F_SHY;
+            mood(s, next, next == F_FLUTTER ? 4400 : next == F_YAWN ? 2400 : 3000);
             fun.bored_at = s->now + 20000 + (long long)(frand(s) * 15000);
         }
         return;
@@ -172,8 +186,11 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
         const int *l = playing ? music : fun.happy > 0.8f ? glad : fun.happy < 0.3f ? sad : quiet;
         int k, n = playing ? 6 : fun.happy > 0.8f ? 8 : fun.happy < 0.3f ? 4 : 10;
         k = l[(int)(frand(s) * n) % n];
+        if (k == F_LOOK && !poo_count() && !playing && frand(s) < 0.5f) k = F_FLUTTER;
+        if (k == F_WINK_R && fun.plays >= 4) k = F_TRICK;
+        if (k == F_CURIOUS && fun.wants) k = F_PUPPY;
         if (k == F_HICCUP && frand(s) < 0.5f) k = F_LOOK;       /* hiccups: rarer */
-        mood(s, k, k == F_HICCUP ? 4200 : k == F_SING ? 3500 : k == F_SNEEZE ? 1600 : k == F_SIGH ? 1800 : k == F_WINK_L || k == F_WINK_R ? 450 : 2400);
+        mood(s, k, k == F_FLUTTER ? 4400 : k == F_HICCUP ? 4200 : k == F_SING ? 3500 : k == F_SNEEZE ? 1600 : k == F_SIGH ? 1800 : k == F_WINK_L || k == F_WINK_R ? 450 : 2400);
         fun.fidget_at = s->now + (long long)((25000 + frand(s) * 30000) * (fun.happy > 0.8f ? 0.6f : 1));
     }
 }
@@ -187,6 +204,8 @@ long long persona_due(struct scene *s)   /* the next thing it does by itself, fo
     soon(&d, care_due(s), s->now);
     if (poo_count()) soon(&d, fun.yuck_at, s->now);
     soon(&d, fun.fidget_at, s->now);
+    soon(&d, fun.warm_until, s->now);
+    if (fun.breathing) soon(&d, s->now - s->now % 200 + 200, s->now);
     return d;
 }
 #ifdef FACE_TEST
@@ -203,7 +222,12 @@ void face_test(struct scene *s, const char *l)
     else if (!strcmp(l, "clean")) {                             /* (the preview's checks: everything back to a calm, fed pet) */
         memset(fun.poo, 0, sizeof fun.poo); fun.poo_owed = 0; fun.sick = 0; fun.dirt = 0; fun.full = 0.95f; fun.wants = 0;
         fun.offer_until = 0; fun.tucked = 0; fun.until = 0; fun.happy = 0.7f; fun.bag_held = 0; fun.carry = 0; fun.pw_start = 0;
-        fun.door_side = 0; fun.game_at = 0; fun.mood = F_NONE;
+        fun.door_side = 0; fun.game_at = 0; fun.mood = F_NONE; fun.warm_until = 0; fun.burp_at = 0; fun.slept = 0;
+    }
+    else if (!strncmp(l, "mood ", 5)) {
+        static const int moods[] = { F_PUPPY, F_TRICK, F_BLISS, F_CURIOUS, F_JOY, F_SHY, F_FLUTTER, F_DOZE };
+        int i = (int)clampf(strtol(l + 5, NULL, 10), 0, 7);
+        mood(s, moods[i], moods[i] == F_FLUTTER ? 4400 : 3000);
     }
     else if (!strncmp(l, "dream ", 6)) {
         fun.dream_kind = (int)clampf(strtol(l + 6, NULL, 10), 0, 2);

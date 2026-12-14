@@ -13,6 +13,11 @@ Legend: `[x]` done, `[~]` partly done (note says what is missing), `[ ]` open. *
 
 ## Echo Show pet — 2026-12-14
 
+- [x] Daytime expressions: breaths sampled every 200 ms without driving the eye springs, a butterfly and waving paw,
+  playful after four interactions that day. Follow-up moods only within 400 ms of a reaction ending, smiles for 45 s.
+  Preview: Expressions (`ft mood 0..7`). PC UI test: 143 idle frames in 20 s (75,979 dirty pixels per frame),
+  clock 0; no measurement on a Show.
+
 - [x] Bedtime dreams (`dream_draw`): 8 s of sleep, then a 12 s thought bubble each minute at the breath's frame
   rate. A touch or assistant activity clears it. Preview buttons under Bedtime dreams (`ft dream 0..2`).
   Happiness shows in the mouth; giggles, cheers and tickles in the eyes. Eye holds now get the long press

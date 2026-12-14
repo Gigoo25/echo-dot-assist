@@ -150,6 +150,16 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
  <button data-c="mx|at 2026 9 15 22 0|ft clean|ft dream 1">Balloon ride</button>
  <button data-c="mx|at 2026 9 15 22 0|ft clean|ft dream 2">Shooting star</button>
 </div>
+<div class=row><b>Expressions</b>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 0">Puppy eyes</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 1">Mischief &amp; cheeky wink</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 2">Bliss</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 3">Puzzled</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 4">Overjoyed</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 5">Embarrassed</button>
+ <button data-c="at 2026 9 15 14 0|mx|ft clean|ft mood 6">Butterfly</button>
+ <button data-c="at 2026 9 15 19 50|mx|ft clean|ft mood 7">Nodding off</button>
+</div>
 <div class=row><b>Moods</b>
  <button data-c="at 2026 9 15 14 0|ft bored">Bored (nobody about)</button>
  <button data-c="ft away">Been away (tap for a hello)</button>

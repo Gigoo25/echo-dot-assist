@@ -256,7 +256,10 @@ static void pet_test(void)
     run(800);
     drag(x, y, W / 2, H * 0.7f, 10, 16);
     assert(!fun.wants && fun.full >= PET_FULL);
-    run(4200);
+    run(2500); assert(fun.mood == F_TASTE);
+    run(900); assert(fun.mood == F_BURP);
+    run(1200); assert(fun.mood == F_BLISS && fun.warm_until > now);
+    run(1700);
 
     tap(W / 2, H * 0.16f);
     assert(fun.game_at && !fun.score && !fun.stars);
@@ -315,6 +318,36 @@ static void pet_test(void)
     assert(fun.mood == F_HEARTS && fun.held_long);
     scene_touch(S, TOUCH_UP, xeye, H * 0.43f, now); frame();
     assert(!fun.held_long && fun.mood == F_HEARTS);
+    run(3000);
+    drag(W / 2, H / 7, 3 * W / 4, H / 7, 18, 32);
+    assert(fun.mood == F_PET && !fun.petting);
+    run(1650); assert(fun.mood == F_BLISS);
+
+    fun.wants = 1; fun.full = 0.1f;
+    run(3000); assert(fun.breathing);
+    scene_touch(S, TOUCH_DOWN, x, y, now);
+    scene_touch(S, TOUCH_MOVE, W * 0.78f, H * 0.60f, now += 50); frame();
+    float lids = S->face.lh.t;
+    scene_touch(S, TOUCH_MOVE, W / 2, H * 0.70f, now += 50); frame();
+    assert(fun.treat_held && S->face.lh.t > lids && !fun.breathing);
+    scene_touch(S, TOUCH_UP, W / 2, H * 0.70f, now += 50); frame();
+    assert(fun.mood == F_MUNCH);
+    run(2500); assert(fun.mood == F_TASTE);
+    run(950); assert(fun.mood == F_BLISS);
+
+    mood(S, F_FLUTTER, 4400); run(600); assert(S->face.gx.t < 0);
+    run(2800); assert(S->face.gx.t > 0);
+    tap(W / 2, H / 2); assert(fun.mood != F_FLUTTER);
+    int expressions[] = { F_PUPPY, F_TRICK, F_CURIOUS, F_JOY, F_SHY };
+    for (int i = 0; i < 5; i++) {
+        mood(S, expressions[i], 2400); run(1200);
+        if (fun.mood == F_TRICK) assert(S->face.rh.t < 0.1f);
+        run(1300);
+        if (expressions[i] == F_JOY) assert(fun.mood == F_CONTENT);
+    }
+    face_time_override = 1768506600;   /* 19:50 */
+    fun = (struct face_fun){ .sep = 1, .treat_th = -1, .yawn_at = now };
+    frame(); assert(fun.mood == F_DOZE);
 }
 
 int main(int argc, char **argv)
