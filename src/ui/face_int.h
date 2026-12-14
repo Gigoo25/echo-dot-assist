@@ -63,10 +63,10 @@ struct face_fun {
     int moon_up;                                        /* the lights-out moon is up: a theme draws no moon of its own */
     int door_side; long long door_at, door_open_at, door_next;  /* the magic door: which side (0 none), up since, opened, the next */
     int door_dust, door_hidden;                                 /* only its magic dust so far (tapped: the door); kept out of sight */
-    float full; long long full_at, meter_until, burp_at;        /* its tummy: 0 hungry .. 1 full, worked out at full_at */
+    double full; long long full_at, meter_until, burp_at;        /* its tummy: 0 hungry .. 1 full, worked out at full_at */
     int fav[NTREAT];                                            /* each treat, how often eaten: the favourite */
     int groove, groove_seed; long long fidget_at;               /* the groove now (G_*), its order; the next fidget of its own */
-    int wants, eaten;                                           /* hungry: treats until full; treats since the last poop */
+    int wants, eaten;                                           /* hungry now; treats since the last poop */
     long long offer_until, shown_at; int shown;                 /* the treat out only when hungry or asked for (the hearts tapped) */
     long long touch_at, bored_at, yawn_at; int plays, day, hello;   /* last played with; today's plays (day: tm_yday + 1); a hello due */
     int last_m, slept, was_playing; long long m_at;                          /* the face's state before, since when; asleep before */
@@ -76,7 +76,6 @@ struct face_fun {
     int can; long long can_at, can_hint_at;                     /* the trash can up (or going), since when; its nudge */
     int armed, lift; long long armed_at;                        /* by taps: a bag out of the dispenser, a bagged poop lifted (slot + 1) */
     int pouch; long long pouch_at;                              /* the pouch up (or going), since when it came or went */
-    int meal_key;                                               /* the last meal served: day * 4 + 1 breakfast, 2 dinner */
     /* face_care.c: how happy it is, how grubby, poorly or not, tucked in for the night, petted */
     float happy; long long happy_at, care_at, happy_pulse;      /* 0 sad .. 1 glad; last worked out; a change shown */
     float dirt; long long clean_at, auto_until;                 /* 0 clean .. 1 filthy; bathed (a sparkle); a tapped sponge's scrub */
@@ -125,6 +124,7 @@ void burst(struct scene *s, float x, float y, float r, uint32_t rgb, int a);
 void person(struct scene *s, float x, float g, float ht, uint32_t robe, uint32_t cloth, int beard);
 
 /* face_persona.c: its tummy, its day, being played with */
+int tummy_hearts(void);
 int hungry(int bedtime);
 int treat_out(struct scene *s, int bedtime);
 int fav_treat(int k);

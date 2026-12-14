@@ -252,13 +252,20 @@ static void pet_test(void)
     msg("p- active-start"); run(300);
     assert(!fun.sponge_held && !fun.follow && !care_moving(S));
 
-    fun.dirt = 0; fun.full = 0.92f; fun.wants = 1;
+    fun.dirt = 0; fun.full = 0.92;
+    run(100);
+    assert(tummy_hearts() == 3 && !treat_out(S, 0));
+    tap(W / 25, H / 5);   /* ask for a snack */
+    assert(treat_out(S, 0));
     run(800);
     drag(x, y, W / 2, H * 0.7f, 10, 16);
-    assert(!fun.wants && fun.full >= PET_FULL);
+    assert(!fun.wants && tummy_hearts() == 4 && !fun.offer_until);
     run(2500); assert(fun.mood == F_TASTE);
     run(900); assert(fun.mood == F_BURP);
     run(1200); assert(fun.mood == F_BLISS && fun.warm_until > now);
+    assert(!treat_out(S, 0) && pouch_item(S, 0) == PI_NONE);
+    tap(W / 25, H / 5);
+    assert(fun.mood == F_FULL && !treat_out(S, 0));
     run(1700);
 
     tap(W / 2, H * 0.16f);
@@ -334,6 +341,8 @@ static void pet_test(void)
     assert(fun.mood == F_MUNCH);
     run(2500); assert(fun.mood == F_TASTE);
     run(950); assert(fun.mood == F_BLISS);
+    run(1000);
+    assert(tummy_hearts() == 1 && !fun.wants && !treat_out(S, 0));
 
     mood(S, F_FLUTTER, 4400); run(600); assert(S->face.gx.t < 0);
     run(2800); assert(S->face.gx.t > 0);
@@ -348,6 +357,18 @@ static void pet_test(void)
     face_time_override = 1768506600;   /* 19:50 */
     fun = (struct face_fun){ .sep = 1, .treat_th = -1, .yawn_at = now };
     frame(); assert(fun.mood == F_DOZE);
+
+    fun = (struct face_fun){ .sep = 1, .treat_th = -1, .full = 0.76, .full_at = now };
+    face_time_override = 1768498140; frame();
+    assert(tummy_hearts() == 3);
+    feed(S, 0);
+    face_time_override = 1768498200;  /* 17:30 */
+    frame(); assert(tummy_hearts() == 4 && !fun.wants);
+    face_time_override = 1768514400; frame();
+    assert(fun.slept);
+    now += 9 * 3600000;
+    face_time_override = 1768546800; frame();
+    assert(!fun.slept && tummy_hearts() == 4 && !treat_out(S, 0));
 }
 
 int main(int argc, char **argv)

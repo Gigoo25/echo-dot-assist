@@ -691,6 +691,9 @@ satellite of its own has to run without its microphone (as a display) while hass
   to score. Look for glowing gold stars: catch three to fill the three stars at the top, give the pet a little
   happiness boost and see it wear a crown until the score disappears. Missed one? More fall, and you lose nothing.
   Tap the forehead after a round to play again, or stroke it slowly to pet it.
+- **Feeding.** Four hearts means full. Food appears on its own only while the pet is hungry. Tap the
+  top left where the hearts appear to offer another snack. A full pet shakes its head. It doesn't get
+  hungrier in its sleep, and breakfast and dinner no longer empty its tummy.
 - **Look after the pet.** Drag food or medicine from the pouch to its mouth. If a sponge peeks out instead,
   scrub the face with it. For a mess, drag a bag from the left onto it, then take the bag to the bin.
   Tap the moon to tuck the pet in. When you see sparkling dust at the bottom, tap it and then tap the door

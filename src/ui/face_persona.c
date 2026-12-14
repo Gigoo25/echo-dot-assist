@@ -7,13 +7,17 @@
 
 /* ---- its own personality: a tummy, mornings and evenings, boredom, remembering who plays ---- */
 #define PECKISH 0.3f                    /* below this: hungry */
-#define EMPTY_HRS 16.0f                 /* full to empty, awake (asleep at night: no hungrier): hungry at meals, not between */
-#define DINNER (17 * 60 + 30)           /* meals: breakfast as it wakes, dinner at half past five */
+#define EMPTY_HRS 16.0                  /* full to empty, awake */
 #define BORED_MS (3 * 60000)            /* untouched this long by day: bored */
 #define AWAY_MS (5 * 60000)             /* back after this long: a hello */
 #define POO_AFTER_MS 45000              /* a treat eaten: a poop 45 to 90 s later */
 #define POO_NEXT_MS 30000               /* several owed: one every 30 s */
-int hungry(int bedtime) { return fun.wants && !bedtime; }   /* hungry once under PECKISH, until full again: several treats */
+int tummy_hearts(void)
+{
+    /* One heart per bite, counting back from the same threshold that refuses food. */
+    return 4 - (int)ceil((PET_FULL - fun.full) * 4);
+}
+int hungry(int bedtime) { return fun.wants && !bedtime; }
 int treat_out(struct scene *s, int bedtime)      /* the treat on screen: held, or hungry, or a snack asked for; never at night */
 {
     if (fun.treat_held) return 1;
@@ -29,8 +33,10 @@ int fav_treat(int k)             /* eaten at least twice, and more than any othe
 }
 void feed(struct scene *s, int k)        /* a treat in the mouth: munched, the tummy fuller, a burp when full */
 {
-    fun.full = fminf(1, fun.full + 0.25f); fun.meter_until = s->now + 4500;   /* a heart a treat: four from empty */
-    if (fun.full >= PET_FULL) { fun.burp_at = s->now + 2700; fun.wants = 0; }
+    fun.full = fmin(1, fun.full + 0.25); fun.meter_until = s->now + 4500;
+    fun.offer_until = 0;
+    fun.wants = fun.full < PECKISH;
+    if (fun.full >= PET_FULL) fun.burp_at = s->now + 2700;
     if (k >= 0 && k < NTREAT) fun.fav[k]++;
     happy_add(s, 0.06f); fun.dirt = fminf(1, fun.dirt + 0.03f);   /* glad, and a messy eater */
     if (++fun.eaten < 2) return;                                /* what goes in comes out: a poop a while after every second treat */
@@ -105,16 +111,9 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
     if (!fun.touch_at) fun.touch_at = s->now;
     if (fun.day != tm->tm_yday + 1) { fun.day = tm->tm_yday + 1; fun.plays = 0; }
     if (!fun.full_at) fun.full = 0.6f;
-    else if (!bedtime) fun.full = fmaxf(0, fun.full - (float)(s->now - fun.full_at) / (EMPTY_HRS * 3600000));
+    else if (!bedtime && !fun.slept) fun.full = fmax(0, fun.full - (s->now - fun.full_at) / (EMPTY_HRS * 3600000));
     fun.full_at = s->now;
-    {                                                           /* meal times: twice a day it wants a whole meal */
-        int mins = tm->tm_hour * 60 + tm->tm_min, meal = mins >= DINNER ? 2 : 1, key = (tm->tm_yday + 1) * 4 + meal;
-        if (!bedtime && fun.meal_key != key) {
-            if (fun.meal_key && (meal == 2 || !fun.slept)) { fun.full = fminf(fun.full, 0.05f); fun.wants = 1; }   /* (breakfast: the morning's below); four treats */
-            fun.meal_key = key;
-        }
-    }
-    if (fun.full < PECKISH) fun.wants = 1; else if (fun.full >= PET_FULL) fun.wants = 0;
+    fun.wants = fun.full < PECKISH;
     int playing = s->music && s->mstate == 1;
     if (playing && !fun.was_playing) fun.groove_seed = (int)(frand(s) * (G_COUNT - 1));   /* each song its own order of grooves */
     if (playing && !fun.was_playing && idle && !sleepy && !bedtime && s->now >= fun.until) mood(s, F_WAKE, 900);   /* music on: it perks up */
@@ -129,8 +128,8 @@ void persona(struct scene *s, int m, const struct tm *tm, int bedtime, int sleep
     care_update(s, idle, bedtime, sleepy);
     if (!idle) { fun.touch_at = s->now; return; }               /* (talked to: not bored) */
     if (sleepy) { fun.slept = 1; return; }
-    if (fun.slept && !bedtime) {                                /* morning: a stretch and a yawn, and hungry for breakfast */
-        fun.slept = 0; fun.full = fminf(fun.full, 0.05f); fun.wants = 1; mood(s, F_STRETCH, 3200); return;
+    if (fun.slept && !bedtime) {
+        fun.slept = 0; mood(s, F_STRETCH, 3200); return;
     }
     int free = s->now >= fun.until && !fun.pw_on && !fun.game_at && !fun.follow && !fun.treat_held;
     if (fun.burp_at && s->now >= fun.burp_at && free) { fun.burp_at = 0; mood(s, F_BURP, 1100); return; }
@@ -215,12 +214,12 @@ void face_test(struct scene *s, const char *l);
 void face_test(struct scene *s, const char *l)
 {
     if (!strcmp(l, "hungry")) fun.full = 0.1f;
-    else if (!strcmp(l, "full")) { fun.full = 0.95f; fun.wants = 0; fun.offer_until = 0; }
+    else if (!strcmp(l, "full")) { fun.full = 1; fun.wants = 0; fun.offer_until = 0; }
     else if (!strcmp(l, "bored")) { fun.touch_at = s->now - BORED_MS - 1000; fun.bored_at = 0; fun.until = 0; }
     else if (!strcmp(l, "away")) fun.touch_at = s->now - AWAY_MS - 1000;
     else if (!strcmp(l, "fav")) fun.fav[fun.treat_kind] = 9;
     else if (!strcmp(l, "clean")) {                             /* (the preview's checks: everything back to a calm, fed pet) */
-        memset(fun.poo, 0, sizeof fun.poo); fun.poo_owed = 0; fun.sick = 0; fun.dirt = 0; fun.full = 0.95f; fun.wants = 0;
+        memset(fun.poo, 0, sizeof fun.poo); fun.poo_owed = 0; fun.sick = 0; fun.dirt = 0; fun.full = 1; fun.wants = 0;
         fun.offer_until = 0; fun.tucked = 0; fun.until = 0; fun.happy = 0.7f; fun.bag_held = 0; fun.carry = 0; fun.pw_start = 0;
         fun.door_side = 0; fun.game_at = 0; fun.mood = F_NONE; fun.warm_until = 0; fun.burp_at = 0; fun.slept = 0;
     }
@@ -237,7 +236,7 @@ void face_test(struct scene *s, const char *l)
     else if (!strcmp(l, "sick")) { fun.sick = 1; fun.sick_at = s->now; fun.cough_at = s->now + 3000; fun.immune_until = 0; fun.until = 0; }
     else if (!strcmp(l, "sad")) happy_add(s, 0.12f - fun.happy);
     else if (!strcmp(l, "glad")) happy_add(s, 0.95f - fun.happy);
-    else if (!strcmp(l, "dinner")) { fun.meal_key = 1; fun.full = 0.9f; }   /* (with "at ... 17 31": dinner time comes) */
+    else if (!strcmp(l, "dinner")) fun.full = 0.1f;
     else if (!strcmp(l, "poo")) { fun.poo_owed++; fun.poo_due = s->now; fun.until = 0; }
     else if (!strncmp(l, "plays ", 6)) fun.plays = (int)strtol(l + 6, NULL, 10);
     else if (!strncmp(l, "door", 4) || !strncmp(l, "visit", 5)) {   /* "door [K [K2 [GAIT]]]": the door now, and who comes out of

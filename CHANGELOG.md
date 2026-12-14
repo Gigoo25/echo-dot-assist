@@ -4,6 +4,9 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-14 — Echo Show pet
 
+- Four hearts now means full. The pouch and visitors offer food only when the pet is hungry, unless you
+  ask for a snack. Waking up and dinner time no longer empty its tummy.
+
 - The pet breathes, follows butterflies and waves a paw. Look for puppy eyes, a cheeky wink after playing,
   starry eyes after winning the crown and a lingering smile after a snack or a stroke. Try the Expressions
   buttons in the browser preview.

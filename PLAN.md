@@ -13,6 +13,10 @@ Legend: `[x]` done, `[~]` partly done (note says what is missing), `[ ]` open. *
 
 ## Echo Show pet — 2026-12-14
 
+- [x] Feeding: count hearts back from PET_FULL in quarter steps. Hunger below 30%, no latch or meal reset.
+  Fullness uses double so short frame intervals count toward the 16 awake hours. PC tests cover manual snacks,
+  dinner, sleep and a full pet; all 16 solo visits waved and ended without feeding a full pet.
+
 - [x] Daytime expressions: breaths sampled every 200 ms without driving the eye springs, a butterfly and waving paw,
   playful after four interactions that day. Follow-up moods only within 400 ms of a reaction ending, smiles for 45 s.
   Preview: Expressions (`ft mood 0..7`). PC UI test: 143 idle frames in 20 s (75,979 dirty pixels per frame),

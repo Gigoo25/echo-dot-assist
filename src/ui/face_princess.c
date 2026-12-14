@@ -584,7 +584,7 @@ static void princess_send(struct scene *s, float from, int dir)  /* one comes: f
     fun.pw_dance = s->music && s->mstate == 1;                  /* music on: she dances along, and the face with her */
     if (fun.pw_dance && !rides(fun.pw_kind)) fun.pw_gait = G_DANCE;
     fun.pw_treat = -1;                                          /* or brings it a treat, when it has room for one */
-    if (!fun.pw_gift && !fun.sick && !poo_left() && fun.full < 0.9f && frand(s) < 0.6f) fun.pw_treat = fun.treat_kind;
+    if (!fun.pw_gift && !fun.sick && !poo_left() && fun.wants && frand(s) < 0.6f) fun.pw_treat = fun.treat_kind;
     struct visit v; visit_plan(&v); fun.pw_dur = v.t_out;
     if (fun.pw_two >= 0) fun.pw_dur += (long long)(pair_gap(s, fun.pw_kind) / v.speed);   /* (until the friend behind her is off too) */
 }
@@ -617,7 +617,7 @@ int princess_update(struct scene *s, int allow)
     if (fun.pw_phase == 2 && fun.pw_night && e >= v.t_wave - 300) fun.night_smile_until = s->now + 6000;   /* the kiss landed */
     if (fun.pw_treat >= 0 && !fun.pw_fed && fun.pw_phase == 2 && e >= v.t_act + 0.95f * WAVE_MS) {   /* her treat reached its mouth */
         fun.pw_fed = 1;
-        if (!poo_left() && !fun.sick && fun.full < 0.95f) { feed(s, fun.pw_treat); mood(s, F_MUNCH, 2000); }
+        if (!poo_left() && !fun.sick && fun.wants) { feed(s, fun.pw_treat); mood(s, F_MUNCH, 2000); }
     }
     fun.pw_on = 1;
     return 1;

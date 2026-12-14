@@ -857,7 +857,7 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
         float hx = 0.035f * w - (1 - fun.hearts_q) * 0.09f * w;
         float fx = (want_h || fun.hearts_q > 0 ? 0.035f * w + 0.06f * h : 0.035f * w) - (1 - fun.happy_q) * 0.12f * w;
         if (fun.hearts_q > 0) {
-            int n = (int)ceilf(fun.full * 4 - 0.01f);
+            int n = tummy_hearts();
             float pulse = s->now < fun.meter_until ? 1 + 0.15f * fabsf(sinf((s->now - fun.meter_until) / 160.0f)) : 1;   /* just fed: they beat */
             for (int i = 0; i < 4; i++) {
                 int lit = 3 - i < n;
@@ -1484,7 +1484,7 @@ int face_act(struct scene *s, int a, int arg, int ev)
                         if (fun.sick) { care_cure(s); fun.treat_back = s->now + 1500; }   /* the medicine: bleh, then well */
                         else if (poo_left()) mood(s, F_YUCK, 1700);     /* poops about: it eats nothing until they are in the trash */
                         else if (fun.full >= PET_FULL) { mood(s, F_FULL, 1700); fun.meter_until = s->now + 2500; }   /* full: no thanks, back it goes */
-                        else { mood(s, F_MUNCH, 2400); fun.treat_back = s->now + 4000; fun.need_pick = 1; feed(s, fun.treat_kind); fun.offer_until = 0; }
+                        else { mood(s, F_MUNCH, 2400); fun.treat_back = s->now + 4000; fun.need_pick = 1; feed(s, fun.treat_kind); }
                     }
                     fun.treat_held = 0; fun.follow = 0;
                 } else mood(s, F_SURPRISE, 800);
