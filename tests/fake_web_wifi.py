@@ -206,9 +206,18 @@ def main(android=False):
             o, _ = p.communicate(timeout=60); rootlog.append(o)
             return r["id"], wifi(), seen, o
         on = lambda: W()["svc"] if not android else {}
+        def ipv6(reason):                          # HomeNet with IPv6: its events after dhcpcd's own reason (the Dots)
+            wd = W(); n = next(a for a in wd["air"] if a["hex"] == H("HomeNet"))
+            n.pop("reason_after_lease", None)
+            if reason: n["reason_after_lease"] = reason
+            json.dump(wd, open(world, "w"))
+        if not android: ipv6("ROUTERADVERT")
         rid, w, seen, o = addr_run("fixed 192.168.1.50 24 192.168.1.1 192.168.1.1 9.9.9.9",
                                    reach=[("192.168.1.20:28931", "192.168.1.77:50100", "06"), ("192.168.1.50:28931", "192.168.1.77:50102", "06")],
                                    reached=True)
+        if not android:
+            check(W()["props"]["reason"] == "ROUTERADVERT", "fixed on a network with IPv6: an RA's reason after STATIC, kept all the same")
+            ipv6(None)
         a = w["address_result"]; wd = W()
         check(a == {"id": rid, "state": "ok", "ip": "192.168.1.50", "reason": ""} and "waiting" in seen,
               f"fixed: on it, waited until a connection reached it (the page's, in TIME_WAIT), kept ({seen[-3:]})")
@@ -401,6 +410,27 @@ def main(android=False):
             check(res["state"] == "ok" and len(adds) >= 2 and adds[-1] == adds[-2],
                   f"a network root may not change: changed as the system user, on it ({res['state']})")
 
+        # ---- a network with IPv6: its hook's reason over the IPv4 lease's, the switch good all the same (the Dot 5)
+        if not android:
+            for reason in ("INFORM6", "BOUND6", "REBOOT6", "RENEW6", "REBIND6", "EXPIRE6", "ROUTERADVERT"):
+                wd = W(); next(a for a in wd["air"] if a["hex"] == H(KITCHEN))["reason_after_lease"] = reason
+                json.dump(wd, open(world, "w"))
+                join(KITCHEN, "f" * 64); root_run()
+                res = json.loads(b.call("GET", "/api/wifi")[2])["result"]
+                check(res["state"] == "ok" and W()["props"]["reason"] == reason, f"reason {reason} after the lease: on it ({res['state']})")
+            wd = W(); next(a for a in wd["air"] if a["hex"] == H(KITCHEN)).pop("reason_after_lease")
+            json.dump(wd, open(world, "w"))
+            # and the other way: result ok and the address there, but a reason that is no lease's nor IPv6's
+            for reason in ("TIMEOUT", "INFORM", "NOCARRIER"):
+                wd = W(); next(a for a in wd["air"] if a["hex"] == H(EXOTIC))["reason_after_lease"] = reason
+                json.dump(wd, open(world, "w"))
+                st, r = join(EXOTIC, None); root_run()
+                res = json.loads(b.call("GET", "/api/wifi")[2])["result"]
+                check(res["id"] == r["id"] and res["state"] == "failed" and res["reason"] == "noaddress" and res["back"] == KITCHEN,
+                      f"reason {reason} after the lease: no fresh lease, back on {KITCHEN} ({res['state']} {res.get('reason')})")
+            wd = W(); next(a for a in wd["air"] if a["hex"] == H(EXOTIC)).pop("reason_after_lease")
+            json.dump(wd, open(world, "w"))
+
         # ---- an open network with an odd name
         st, r = join(EXOTIC, None); root_run(); wd = W()
         e = next((n for n in wd["saved"] if n["ssid"] == H(EXOTIC)), {})
@@ -468,6 +498,42 @@ def main(android=False):
             world_set(networks=[dict(mixed)], current=None, target=None, calls=[])
             check("cut back" in looks(socks=sockets) and all(" -i wlan0 -p " in c for c in W()["calls"] if c.startswith("wpa_cli")), "with the interface's socket: through that")
             s.close()
+
+            # ---- issue #289: on the network, no address, no DHCP client (wifisvc never started dhcpcd-wlan0): netwatch's
+            # dhcp_nudge starts it after the fourth look in a row
+            nw = re.search(r"^netwatch\(\) \{.*?^\}$", main_sh, re.M | re.S).group(0)
+            check(re.search(r"^            dhcp_nudge$", nw, re.M), "netwatch nudges DHCP in its no-address branch")
+            check(re.search(r"miss=0 nodhcp=0$", nw, re.M) and re.search(r"miss=0 addr= nodhcp=0$", nw, re.M),
+                  "the count starts again with an address and while wifi.sh has the link")
+            nudge = re.search(r"^dhcp_nudge\(\) \{.*?^\}$", main_sh, re.M | re.S).group(0)
+            wpa_fn = re.search(r"^wpa\(\) \{.*?\}$", main_sh, re.M).group(0)
+            def nudges(n=4, service="wifisvc"):
+                """dhcp_nudge n times, one per look; prints the count after"""
+                sh = f"WLAN=wlan0 WPA_SOCKETS=/none WIFI={out} WIFI_SERVICE={service} nodhcp=0\n{wpa_fn}\n{nudge}\n" + "dhcp_nudge\n" * n + 'echo "nodhcp=$nodhcp"\n'
+                return subprocess.run(["sh", "-c", sh], env=renv, capture_output=True, text=True, timeout=30).stdout
+            def stuck(**svc):
+                wd = W(); wd.update(current=0, target=None, svc={"dhcpcd-wlan0": "", "dhcpcd-static": "", **svc}, addrs=[], calls=[])
+                wd["lease"] = {"ip": "", "gw": ""}; wd["props"].update(result="", reason="", ipaddress="")
+                with open(world, "w") as f: json.dump(wd, f)
+            starts = lambda: [c for c in W()["calls"] if c.startswith("start ")]
+            stuck()
+            check(nudges(n=3) == "nodhcp=3\n" and starts() == [], "on the network for less than 30 s without DHCP: left alone")
+            stuck()
+            o = nudges()
+            check("dhcpcd-wlan0 started" in o and starts() == ["start dhcpcd-wlan0"] and W()["svc"]["dhcpcd-wlan0"] == "running",
+                  f"the fourth look: dhcpcd-wlan0 started ({o.strip()!r})")
+            ip = subprocess.run(["ifconfig", "wlan0"], env=renv, capture_output=True, text=True).stdout
+            check("inet addr:10.6.6.6 " in ip, f"and the lease comes ({ip.strip()!r})")
+            check(nudges(n=6) == "nodhcp=0\n" and starts() == ["start dhcpcd-wlan0"], "dhcpcd-wlan0 running: nothing more, the count at 0")
+            stuck(**{"dhcpcd-static": "running"})
+            check(nudges(n=6) == "nodhcp=0\n" and starts() == [], "dhcpcd-static running (a fixed address): left alone")
+            stuck(); world_set(current=None, networks=[dict(W()["networks"][0], disabled=1)])
+            check(nudges(n=6) == "nodhcp=0\n" and starts() == [], "not on the network: left alone (wifisvc's business, psk_only's)")
+            world_set(networks=[dict(W()["networks"][0], disabled=0)]); stuck()
+            check(nudges(service="") == "nodhcp=0\n" and starts() == [], "no wifisvc (Android's framework runs its DHCP): left alone")
+            stuck(); os.makedirs(os.path.join(out, "lock"))
+            check(nudges() == "nodhcp=0\n" and starts() == [], "while wifi.sh switches: left alone")
+            os.rmdir(os.path.join(out, "lock"))
 
             with open(os.path.join(fake, "iptables"), "w") as f: f.write("#!/bin/sh\necho '-A OUTPUT -j hassmic_out'\n")
             os.chmod(os.path.join(fake, "iptables"), 0o755)
