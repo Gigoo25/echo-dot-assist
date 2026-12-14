@@ -46,7 +46,7 @@ PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Echo Show face, 
 <p>Use the mouse as a finger. <b>Tap an eye</b>: wink. <b>Hold an eye</b>: heart eyes. <b>Rub back and forth</b> over the face: tickles.
 <b>Tap the nose</b> (between and below the eyes): boop, cross-eyed; every third boop it sneezes. <b>Tap above the eyes</b>: hello, then a
 20-second catch game (tap what falls). <b>Drag the treat</b> (when out) to the mouth: it eats it. <b>Drag</b> anywhere: the eyes follow.
-A <b>magic door</b> shows up at the foot of the screen every hour or two by day: <b>tap it</b> and a princess (sometimes two) steps out, does her own little move, waves to the face (some blow it a kiss) and walks off. <b>A gentle tap</b>: content; <b>three jabs</b>: startled, then cross; <b>4 taps</b>: giggles; <b>9 times</b>: dizzy, for as long as you keep tapping. At night it sleeps and snores; tapped awake (or asked something) it stays drowsy, eyes heavy. <b>Feed it</b>: the hearts top left are its tummy. Hungry, a treat pops up (it eyes it and licks its lips); any time, <b>tap the hearts</b> for a snack; full, it turns away, and the
+<b>Magic dust</b> settles at the foot of the screen every hour or two by day and stays: <b>tap it</b> and a magic door rises out of it; <b>tap the door</b> and a princess (sometimes two) steps out, does her own little move, waves to the face (some blow it a kiss) and walks off. <b>A gentle tap</b>: content; <b>three jabs</b>: startled, then cross; <b>4 taps</b>: giggles; <b>9 times</b>: dizzy, for as long as you keep tapping. At night it sleeps and snores; tapped awake (or asked something) it stays drowsy, eyes heavy. <b>Feed it</b>: the hearts top left are its tummy. Hungry, a treat pops up (it eyes it and licks its lips); any time, <b>tap the hearts</b> for a snack; full, it turns away, and the
 last one before full brings a burp. Its favourite treat twinkles. Left alone it gets bored (yawns, looks around, whistles, dozes);
 back after a while it perks up, happier the more it was played with today. Mornings it stretches; evenings it gets sleepy. Alexa
 done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes groove (a new way every 8 s) and it sings along now and then; the music bar slides up for 6 s on a new track or play/pause, <b>tap the clock</b> to bring it back. Treats are in the <b>pouch</b> on the right: hungry, one peeks out (drag it to the mouth); tap the closed pouch for a snack. Meals twice a day: breakfast as it wakes, dinner at 17:30, four treats each. Every second treat eaten, a <b>poop</b> follows a minute later: <b>drag a bag</b> from the green dispenser on the left onto it; until then it pulls faces and eats nothing. <b>Care</b>: the little faces beside the hearts are how happy it is. Grubby: scrub it with the sponge on the right. Poorly (a poop left 10 min, or filthy): medicine comes up in the pouch. Evenings: tap the moon to tuck it in; a princess tiptoes by to say goodnight. <b>Stroke above the eyes</b> slowly to pet it.</p>
@@ -91,7 +91,7 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
  <button data-c="mt Teardrop&#9;Massive Attack&#9;Mezzanine|mp 1 0 330000 1000">Next track (toast)</button>
 </div>
 <div class=row><b>Princesses</b>
- <button data-c="at 2026 9 15 14 0|ft door">Magic door (then tap it)</button>
+ <button data-c="at 2026 9 15 14 0|ft door">Magic dust (tap it, then the door)</button>
  <button data-c="at 2026 9 15 14 0|ft visit">Surprise me</button>
  <button data-c="at 2026 9 15 14 0|ft visit 0 -1">Elsa</button>
  <button data-c="at 2026 9 15 14 0|ft visit 1 -1">Cinderella</button>
@@ -106,6 +106,9 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
  <button data-c="at 2026 9 15 14 0|ft visit 10 -1">Mulan</button>
  <button data-c="at 2026 9 15 14 0|ft visit 11 -1">Jasmine</button>
  <button data-c="at 2026 9 15 14 0|ft visit 12 -1">Snow White</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 13 -1">Peach</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 14 -1">Daisy</button>
+ <button data-c="at 2026 9 15 14 0|ft visit 15 -1">Rosalina</button>
 </div>
 <div class=row><b>Visits</b>
  <button data-c="at 2026 9 15 14 0|ft visit 0 9">Elsa &amp; Anna</button>
@@ -114,6 +117,12 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
  <button data-c="at 2026 9 15 14 0|ft visit 1 -1 2">Tiptoe</button>
  <button data-c="at 2026 9 15 14 0|ft visit 5 -1 3">Twirling</button>
  <button data-c="at 2026 9 15 14 0|ft visit 2 -1 4">Dancing</button>
+</div>
+<div class=row><b>Pair</b>
+ <select id=pk></select> with <select id=p2></select> walking <select id=pg>
+  <option value=-1>her own way</option><option value=0>as usual</option><option value=1>skipping</option>
+  <option value=2>on tiptoe</option><option value=3>twirling</option><option value=4>dancing</option></select>
+ <button id=pgo>Visit</button>
 </div>
 <div class=row><b>Time of day</b>
  <button data-c="at 2026 9 15 8 0">Morning (bright-eyed)</button>
@@ -148,6 +157,16 @@ done talking: a nod; a long think: "hmm". With <b>music playing</b> the eyes gro
 <script>
 const c=document.getElementById('c'),g=c.getContext('2d'),img=g.createImageData(960,470);
 function post(u){return fetch(u,{method:'POST'})}
+// the pair picker: any princess, any friend (Merida and Jasmine ride: alone only, as on the Echo), any walk
+{const names=['Elsa','Cinderella','Ariel','Belle','Rapunzel','Aurora','Tiana','Moana','Merida','Anna','Mulan','Jasmine','Snow White','Peach','Daisy','Rosalina'];
+ const pk=document.getElementById('pk'),p2=document.getElementById('p2');
+ names.forEach((n,i)=>pk.add(new Option(n,i)));
+ const friends=()=>{const k=+pk.value,was=p2.value;p2.length=0;p2.add(new Option('nobody',-1));
+  if(k!=8&&k!=11)names.forEach((n,i)=>{if(i!=k&&i!=8&&i!=11)p2.add(new Option(n,i))});
+  p2.value=[...p2.options].some(o=>o.value==was)?was:-1};
+ pk.onchange=friends;friends();pk.value=0;friends();p2.value=9;
+ document.getElementById('pgo').onclick=async()=>{const g=document.getElementById('pg').value;
+  for(const l of['at 2026 9 15 14 0','ft visit '+pk.value+' '+p2.value+(g>=0?' '+g:'')])await post('/cmd?l='+encodeURIComponent(l))}}
 document.querySelectorAll('button[data-c]').forEach(b=>b.onclick=async()=>{for(const l of b.dataset.c.split('|'))await post('/cmd?l='+encodeURIComponent(l))});
 function pos(e){const r=c.getBoundingClientRect();return[Math.round((e.clientX-r.left)*960/r.width),Math.round((e.clientY-r.top)*470/r.height)]}
 let down=false;

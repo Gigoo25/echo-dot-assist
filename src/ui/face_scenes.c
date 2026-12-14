@@ -184,8 +184,8 @@ static void lily(struct scene *s, float x, float g, float ht, float ph)  /* an E
 static void tomb(struct scene *s, float x, float g)         /* the empty tomb, the stone rolled away, the sun rising */
 {
     float h = s->h, t = (float)(s->now % 600000), sx = x + 0.1f * h, sy = g - 0.05f * h;
-    for (int i = 0; i < 9; i++) {                           /* the sunrise: rays fanned evenly over the hill, gently pulsing */
-        float a = 3.1416f + 0.22f + i * 0.3375f, l = 0.17f * h + 0.02f * h * sinf(t / 700 + i * 0.9f);
+    for (int i = 0; i < 6; i++) {                           /* the sunrise: a few rays fanned over the hill, gently pulsing */
+        float a = 3.1416f + 0.35f + i * 0.488f, l = 0.15f * h + 0.015f * h * sinf(t / 700 + i * 0.9f);
         d_seg(s, sx + 0.085f * h * cosf(a), sy + 0.085f * h * sinf(a), sx + l * cosf(a), sy + l * sinf(a), 0.011f * h, 0xF6B93B, 255);
     }
     d_dot(s, sx, sy, 0.07f * h, 0xFFC107, 255);
@@ -399,12 +399,8 @@ void decor(struct scene *s, int th, int week, int left)
         break;
     }
     case T_EASTER:
-        tomb(s, 0.135f * w, g);
-        for (int i = 0; i < 7; i++) {                       /* a tuft of grass under the lilies */
-            float gx = (0.015f + 0.016f * i) * w;
-            d_tri(s, gx - 0.012f * w, g + 0.02f * h, gx + 0.012f * w, g + 0.02f * h, gx + 0.004f * w * (i % 3 - 1), g - (0.035f + 0.015f * (i % 2)) * h, i % 2 ? 0x388E3C : 0x2E7D32, 255);
-        }
-        lily(s, 0.035f * w, g, 0.15f * h, 0); lily(s, 0.075f * w, g, 0.19f * h, 1.7f);   /* (in front of the tomb: clear of the music bar) */
+        tomb(s, 0.16f * w, g);
+        lily(s, 0.04f * w, g, 0.17f * h, 0);                /* one lily, left of the rock (clear of the music bar) */
         break;
     case T_PENTECOST: dove(s, 0.14f * w, 0.62f * h); break;
     case T_JULY4: {

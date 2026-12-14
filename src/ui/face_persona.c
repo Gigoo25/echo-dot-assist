@@ -216,7 +216,8 @@ void face_test(struct scene *s, const char *l)
                                                                  * it; "visit ...": the same, opened at once */
         int now = l[0] == 'v';
         char *p = (char *)l + (now ? 5 : 4);
-        fun.door_side = fun.door_side == 1 ? -1 : 1; fun.door_at = s->now; fun.door_open_at = 0; fun.pw_start = 0;
+        fun.door_side = corner_busy(s, 1) ? -1 : corner_busy(s, -1) ? 1 : fun.door_side == 1 ? -1 : 1; fun.door_at = s->now; fun.door_open_at = 0; fun.pw_start = 0;
+        fun.door_dust = !now; fun.door_hidden = 0;              /* ("door": its dust first, as by day) */
         tst_kind = *p ? (int)strtol(p, &p, 10) : -1; tst_two = *p ? (int)strtol(p, &p, 10) : -2; tst_gait = *p ? (int)strtol(p, &p, 10) : -1;
         if (now) door_tap(s);
     }

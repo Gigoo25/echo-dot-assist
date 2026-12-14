@@ -244,6 +244,13 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-02 — The Echo Show's face: a pet to look after
 
+- **Princesses move more**: they swing their arms as they skip, dance with one arm up and one open, turn right round
+  when they twirl (her back to you halfway), skirts and hair sway as they go, and a friend walking along keeps her own
+  step. Any princess may now bring any other along; Anna and Elsa still most often each other. Rapunzel has a chameleon on
+  her shoulder; three new princesses in pink, in yellow and orange, and in pale blue with a star wand. Easter's picture is calmer.
+- **Magic dust before the door**: instead of a door that went away again unnoticed, magic dust settles at the foot of the
+  screen and stays; tap it and the door rises out of it, tap the door and a princess steps out. A door left alone sinks
+  back into its dust, and neither shows beside the treat pouch.
 - **Meals and a treat pouch**: it eats twice a day (breakfast as it wakes, dinner at 17:30), and hunger now takes several
   treats. Treats are in a pouch that slides up at the bottom right only when it wants one; eight new treats.
 - **Poops to clean up**: every second treat brings a poop a little later. Drag a bag from the dispenser onto it, then drag the

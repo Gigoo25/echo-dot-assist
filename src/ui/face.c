@@ -475,6 +475,7 @@ static void can_watch(struct scene *s)
 {
     int want = fun.carry || fun.lift || (s->now - fun.poo_gone_at < TRASH_MS + 300 && fun.poo_gone_at);
     for (int i = 0; i < NPOO; i++) want |= fun.poo[i].out == 2;
+    if (fun.door_side < 0 && fun.door_open_at) want = 0;        /* an open door has its corner, until it goes */
     if (want != fun.can) {
         float was = clampf((s->now - fun.can_at) / CAN_MS, 0, 1);
         fun.can = want; fun.can_at = s->now - (long long)((1 - was) * CAN_MS);
@@ -771,7 +772,7 @@ static void play(struct scene *s, int th, int fm, int sleepy, int bedtime, float
         sparkle(s, POUCH_X * w + 0.07f * h, (POUCH_Y - 0.13f) * h, 0.011f * h * (1.6f - tw) * rise, 0xFFE082);
     }
     ids(660, 720);
-    pouch_watch(s, pouch_wanted(s, bedtime));
+    pouch_watch(s, pouch_wanted(s, bedtime) && !(fun.door_side > 0 && fun.door_open_at));   /* (an open door: its corner, until it goes) */
     if (fun.pouch || s->now - fun.pouch_at < (long long)POUCH_MS) {   /* the pouch: a treat popping up out of it, then bobbing */
         int item = pouch_item(s, bedtime), out = fun.treat_held || fun.sponge_held || fun.sponge_armed || s->now < fun.auto_until;
         int peek = fun.pouch && !out && (item == PI_SPONGE || treat_out(s, bedtime));
@@ -827,7 +828,7 @@ static int eyes(struct scene *s, int m, float dt)
     if (!idle) { fun.follow = 0; fun.treat_held = 0; fun.game_at = 0; fun.bag_held = 0; fun.carry = 0; fun.armed = 0; fun.lift = 0; }
     moving |= princess_update(s, idle && !fun.game_at);         /* a princess visiting, out of the magic door */
     door_update(s, idle && !bedtime && !fun.game_at);
-    if (fun.door_open_at || (fun.door_side && s->now - fun.door_at < 600)) moving = 1;
+    if (fun.door_open_at || (fun.door_side && !fun.door_hidden && s->now - fun.door_at < 1000)) moving = 1;
     persona(s, m, &now_tm, bedtime, sleepy);
     int fm = idle && s->now < fun.until ? fun.mood : F_NONE, hearts = fm == F_HEARTS;
     if (fm != F_NONE || (fun.pw_on && !fun.pw_night)) sleepy = 0;   /* woken by a finger, awake to watch her pass (not her goodnight) */
@@ -1100,7 +1101,7 @@ static int eyes(struct scene *s, int m, float dt)
         if (fun.lift && fun.can) hit(s, 0, CAN_Y * h - 0.08f * h, CAN_X * w + 0.1f * h, h, A_FUN, 5);   /* a lifted bag: tap the can */
         care_hits(s, bedtime, w / 2, 0.43f * h);
     } else hit(s, cx - sep - EW, cy - EH, cx + sep + EW, cy + EH, A_POKE, 0);
-    fun.ambient = (deco && th != T_NONE && !bedtime) || sleepy || fun.door_side || (idle && poo_count())   /* (poops: the smell rising) */
+    fun.ambient = (deco && th != T_NONE && !bedtime) || sleepy || (fun.door_side && !fun.door_hidden) || (idle && poo_count())   /* (poops: the smell rising) */
         || (idle && moon_shown(s, now_tm.tm_hour * 60 + now_tm.tm_min, sleepy_hour(&now_tm)));   /* (the moon: its stars, clouds drifting) */   /* (the door: twinkling) */   /* asleep: the breath, at the decorations' pace */
     return moving;
 }
@@ -1228,7 +1229,7 @@ int face_view(struct scene *s, float dt)
     if (!used && toast_anim(s, &rise, &roll)) miniplayer(s, rise, roll), used = 1;
     if (used) text(s, ID_FACE + 20, clk, U(33), 0, s->w, s->w - U(28), U(14), 2, DIM, 255);
     else {
-        int tw = text(s, ID_FACE + 20, clk, U(47), 0, s->w, s->w / 2.0f, 0.83f * s->h, 1, DIM, 255);
+        int tw = text(s, ID_FACE + 20, clk, U(47), 0, s->w, s->w / 2.0f, 0.83f * s->h, 1, DIM, (int)(255 * (1 - princess_cover(s))));   /* (a visit walking through it: faded) */
         if (player_up(s)) {                                     /* the clock: the toast again; a note beside it says so,
                                                                  * dancing while the music plays */
             float r = U(6.5f), x = s->w / 2.0f + tw / 2.0f + U(22), y = 0.83f * s->h + U(24);   /* (the digits' middle) */
@@ -1333,12 +1334,12 @@ int face_act(struct scene *s, int a, int arg, int ev)
         } else if (ev == EV_DROP) {
             if (fun.follow) fun.follow = 0;
             else if (!(game_on(s) && catch_at(s, px, py))) {
-                if (fun.door_side && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);   /* the magic door */
+                if (fun.door_side && !fun.door_hidden && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);   /* the magic door */
                 else if (night) stirred(s);
                 else tapped(s);
             }
         } else if (ev == EV_TAP) {                              /* a plain tap: the magic door, or the face */
-            if (fun.door_side && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);
+            if (fun.door_side && !fun.door_hidden && fabsf(px - door_x(s)) < 0.06f * s->w && py > 0.76f * s->h) door_tap(s);
             else if (!(game_on(s) && catch_at(s, px, py))) { if (night) stirred(s); else tapped(s); }
         } else return 0;
         if (back) welcome(s);                                   /* away a while: a hello */

@@ -48,6 +48,8 @@ static int as_side(float x) { return x >= as_mid; }
 #define AK(sd) (1 + (as_k[sd] - 1) * as_t[sd])
 void d_rect(struct scene *s, float x0, float y0, float x1, float y1, float r, uint32_t rgb, int a)
 {
+    if (x0 > x1) { float t = x0; x0 = x1; x1 = t; }         /* (drawn mirrored: a turned princess's back) */
+    if (y0 > y1) { float t = y0; y0 = y1; y1 = t; }
     if (zk != 1) { x0 = ZX(x0); y0 = ZY(y0); x1 = ZX(x1); y1 = ZY(y1); r *= zk; }
     if (as_meas) { as_grow(x0, y0, x1, y1); return; }
     if (as_on) {

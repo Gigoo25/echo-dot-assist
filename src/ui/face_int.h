@@ -59,6 +59,7 @@ struct face_fun {
     int pw_gait, pw_two, pw_gift, pw_waved;                     /* how she walks, a friend along (-1 none), a kiss for the face */
     int moon_up;                                        /* the lights-out moon is up: a theme draws no moon of its own */
     int door_side; long long door_at, door_open_at, door_next;  /* the magic door: which side (0 none), up since, opened, the next */
+    int door_dust, door_hidden;                                 /* only its magic dust so far (tapped: the door); kept out of sight */
     float full; long long full_at, meter_until, burp_at;        /* its tummy: 0 hungry .. 1 full, worked out at full_at */
     int fav[NTREAT];                                            /* each treat, how often eaten: the favourite */
     int groove, groove_seed; long long fidget_at;               /* the groove now (G_*), its order; the next fidget of its own */
@@ -155,12 +156,14 @@ long long persona_due(struct scene *s);
 /* face_princess.c: the princesses and the magic door */
 int princess_update(struct scene *s, int allow);
 void princess_draw(struct scene *s);
+float princess_cover(struct scene *s);            /* 0..1: a visit walking along the foot, the clock faded under her */
 void door_update(struct scene *s, int allow);
 float door_x(struct scene *s);
 void door_draw(struct scene *s);
 void door_tap(struct scene *s);
 void princess_night(struct scene *s);
 void princess_gift_draw(struct scene *s);
+int corner_busy(struct scene *s, int side);
 
 /* face_scenes.c: the feasts' pictures, the hats, the treats */
 void falling_one(struct scene *s, int kind, int i, float x, float y, float r);
