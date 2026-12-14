@@ -236,6 +236,49 @@ static int dream_visible(void)
     return 0;
 }
 
+static struct hit *visitor(int who)
+{
+    for (int i = 0; i < S->nhits; i++)
+        if (S->hits[i].act == A_FUN && S->hits[i].arg == 40 + who) return &S->hits[i];
+    return NULL;
+}
+
+static void visit_test(void)
+{
+    face_time_override = 1768478400;
+    for (int pair = 0; pair <= 1; pair++) {
+        fun = (struct face_fun){ .sep = 1, .treat_th = -1 };
+        frame();
+        tst_kind = 14; tst_two = pair ? 13 : -1; tst_gait = pair ? 3 : 1;
+        fun.door_side = 1; fun.door_at = now; fun.door_dust = 0;
+        door_tap(S);
+        assert(fun.pw_start && !fun.pw_tap[0] && !fun.pw_tap[1]);
+        for (int i = 0; !fun.pw_phase && i < 60; i++) { now += 100; frame(); }
+        assert(fun.pw_phase == 1 && !!visitor(1) == pair);
+        for (int i = 0; i <= pair; i++) {
+            assert(visitor(i));
+            struct rect r = visitor(i)->r;
+            tap((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+            assert(fun.pw_tap[i] && fun.mood == F_GIGGLE);
+            run(300);
+        }
+        run(1150); ppm(pair ? "visitors" : "visitor", inc);
+        run(3100);
+        assert(fun.pw_waved && !fun.pw_fed);
+        if (pair) {
+            msg("p+ active-start"); run(150); msg("p- active-start");
+        } else {
+            now = fun.pw_start + fun.pw_dur; frame();
+        }
+        assert(!fun.pw_on && !visitor(0) && !visitor(1));
+    }
+    face_time_override = 1768514400;
+    princess_night(S); run(600);
+    assert(fun.pw_on && fun.pw_night && !visitor(0) && !visitor(1));
+    for (int i = 0; fun.pw_start && i < 150; i++) { now += 200; frame(); }
+    assert(!fun.pw_on && fun.night_smile_until && !fun.pw_fed);
+}
+
 static void pet_test(void)
 {
     face_time_override = 1768478400;
@@ -369,6 +412,7 @@ static void pet_test(void)
     now += 9 * 3600000;
     face_time_override = 1768546800; frame();
     assert(!fun.slept && tummy_hearts() == 4 && !treat_out(S, 0));
+    visit_test();
 }
 
 int main(int argc, char **argv)

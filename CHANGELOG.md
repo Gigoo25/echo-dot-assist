@@ -4,6 +4,9 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-14 — Echo Show pet
 
+- Tap either princess during a daytime visit for a wink and a heart. Visitors blink, exchange glances
+  and ease into their waves. The second visitor now finishes her move before waving.
+
 - Four hearts now means full. The pouch and visitors offer food only when the pet is hungry, unless you
   ask for a snack. Waking up and dinner time no longer empty its tummy.
 

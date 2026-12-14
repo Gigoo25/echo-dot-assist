@@ -57,6 +57,7 @@ struct face_fun {
     float sep;                                          /* the eyes' distance */
     long long warm_until; int breathing;                 /* a smile after care; small breaths between glances */
     int ambient;                                        /* decorations moving: frames now and then */
+    long long pw_tap[2];                                      /* lead, friend */
     int pw_kind, pw_dir; long long pw_start, pw_dur;   /* a princess visiting: which, which way, since when, how long */
     int pw_on, pw_phase; float pw_x, pw_from;                   /* one on screen now, where (fraction of w) for the eyes to follow */
     int pw_gait, pw_two, pw_gift, pw_waved;                     /* how she walks, a friend along (-1 none), a kiss for the face */

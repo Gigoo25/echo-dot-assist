@@ -697,7 +697,8 @@ satellite of its own has to run without its microphone (as a display) while hass
 - **Look after the pet.** Drag food or medicine from the pouch to its mouth. If a sponge peeks out instead,
   scrub the face with it. For a mess, drag a bag from the left onto it, then take the bag to the bin.
   Tap the moon to tuck the pet in. When you see sparkling dust at the bottom, tap it and then tap the door
-  for a surprise visitor.
+  for a surprise visitor. Tap a princess during the day for a wink, a bounce and a floating heart.
+  When two visit, try greeting each one and watch the other look over. Goodnight visits stay quiet.
 - **Bedtime dreams.** After eight seconds of quiet sleep a thought bubble appears. Watch a sheep jump a fence,
   a balloon float by or a shooting star cross the sky. Each dream lasts twelve seconds, with a new one each
   minute. They're silent. Touch the face to stir the pet. At night a forehead tap won't start the catch game.

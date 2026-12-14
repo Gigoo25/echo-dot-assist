@@ -13,6 +13,10 @@ Legend: `[x]` done, `[~]` partly done (note says what is missing), `[ ]` open. *
 
 ## Echo Show pet — 2026-12-14
 
+- [x] Visitors: each has a tap target at the drawn position and a reaction of her own (`pw_tap`).
+  Looks, smiles, waves, blinks and taps use the visit clock. PC: 7,887 frames across 16 solo and
+  16 paired visits sampled every 50 ms; `ui_test --pet` covers taps, interruption, exit and a goodnight visit.
+
 - [x] Feeding: count hearts back from PET_FULL in quarter steps. Hunger below 30%, no latch or meal reset.
   Fullness uses double so short frame intervals count toward the 16 awake hours. PC tests cover manual snacks,
   dinner, sleep and a full pet; all 16 solo visits waved and ended without feeding a full pet.

@@ -1418,6 +1418,13 @@ int face_act(struct scene *s, int a, int arg, int ev)
     if (a == A_FUN) {
         struct tm tm; face_tm(&tm); int night = sleepy_hour(&tm) || fun.tucked;
         float px = (float)s->x, py = (float)s->y;
+        if (arg == 40 || arg == 41) {
+            if (ev != EV_TAP || !fun.pw_on || fun.pw_night || s->t0 < fun.pw_start) return 0;
+            fun.pw_tap[arg - 40] = fun.touch_at = s->now;
+            if (fun.until <= s->now) mood(s, F_GIGGLE, 950);
+            scene_active(s, "visitor greeted");
+            return 1;
+        }
         int back = coming_back(s, ev);
         if (arg >= 30) {                                    /* the moon, the sponge, the face to scrub */
             if (!care_act(s, arg, ev, px, py)) return 0;
