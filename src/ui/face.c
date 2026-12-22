@@ -1087,17 +1087,16 @@ static int eyes(struct scene *s, int m, float dt)
     }
     int groove = idle && !sleepy && s->music && s->mstate == 1 && fm == F_NONE && !fun.follow && (!fun.pw_on || fun.pw_dance) && !fun.sick;
     fun.groove = groove ? 1 + (int)((s->now / 8000 + fun.groove_seed) % (G_COUNT - 1)) : G_NONE;
-    if (groove) {                                               /* music playing: the eyes move to it (no beat from hassmic: 120 a
-                                                                 * minute), a new way every 8 s */
+    float g_gx = 0, g_gy = 0, g_lh = 1, g_rh = 1;
+    if (groove) {                                               /* music playing: 15 fps via ambient_due (not spring targets at 30 fps) */
         float b = t * 3.1416f / 500;
         switch (fun.groove) {
-        case G_BOP: gy = -0.045f * fabsf(sinf(b)); gx = 0.03f * sinf(b / 2); break;
-        case G_SWAY: gx = 0.07f * sinf(b / 2); gy = -0.015f * fabsf(sinf(b)); break;
-        case G_TILT: lh = 1 + 0.18f * sinf(b / 2); rh = 1 - 0.18f * sinf(b / 2); gx = 0.025f * sinf(b / 2); gy = -0.02f * fabsf(sinf(b)); break;
-        case G_BLISS: gy = -0.02f - 0.025f * fabsf(sinf(b)); gx = 0.02f * sinf(b / 2); break;   /* (eyes: happy arcs) */
-        case G_BANG: gy = -0.05f * fabsf(sinf(2 * b)); lh = rh = 0.8f; break;
+        case G_BOP: g_gy = -0.045f * fabsf(sinf(b)); g_gx = 0.03f * sinf(b / 2); break;
+        case G_SWAY: g_gx = 0.07f * sinf(b / 2); g_gy = -0.015f * fabsf(sinf(b)); break;
+        case G_TILT: g_lh = 1 + 0.18f * sinf(b / 2); g_rh = 1 - 0.18f * sinf(b / 2); g_gx = 0.025f * sinf(b / 2); g_gy = -0.02f * fabsf(sinf(b)); break;
+        case G_BLISS: g_gy = -0.02f - 0.025f * fabsf(sinf(b)); g_gx = 0.02f * sinf(b / 2); break;   /* (eyes: happy arcs) */
+        case G_BANG: g_gy = -0.05f * fabsf(sinf(2 * b)); g_lh = g_rh = 0.8f; break;
         }
-        moving = 1;
     }
     if ((m == M_IDLE || m == M_SETUP) && !fun.follow && !held && !sleepy && !groove) {   /* glancing about now and then (not asleep) */
         if (s->now >= s->face.sacc_at) {
@@ -1169,12 +1168,12 @@ static int eyes(struct scene *s, int m, float dt)
         ids(200, 420); decor(s, th, week, left);
         aside_off();
     }
-    float EW = 0.135f * w, EH = 0.38f * h, cy = 0.43f * h + f->gy.v * h, sep = 0.165f * w * fun.sep, cx = w / 2 + f->gx.v * w;
+    float EW = 0.135f * w, EH = 0.38f * h, cy = 0.43f * h + (f->gy.v + g_gy) * h, sep = 0.165f * w * fun.sep, cx = w / 2 + (f->gx.v + g_gx) * w;
     /* A few pixels at rest, not a spring target that keeps the screen at 60 fps. */
     fun.breathing = idle && !bedtime && fm == F_NONE && !fun.follow && !fun.game_at && !fun.pw_on && !groove;
     if (fun.breathing) cy += roundf(0.006f * h * sinf((s->now % 4800) * (6.2832f / 4800)));
     for (int e = 0; e < 2; e++) {
-        float ex = cx + (e ? sep : -sep), ww = EW * f->ew.v, hh = fmaxf(EH * (e ? f->rh.v : f->lh.v), 0.025f * h);
+        float ex = cx + (e ? sep : -sep), ww = EW * f->ew.v, hh = fmaxf(EH * (e ? f->rh.v * g_rh : f->lh.v * g_lh), 0.025f * h);
         if (sleepy) {                   /* asleep: shut lids, curved down, rising and falling with the breath */
             float r = 0.42f * EW, ly = cy - 0.55f * r + sleep_breath(s) * 0.008f * h;
             ids(640 + 4 * e, 644 + 4 * e);
@@ -1255,7 +1254,8 @@ static int eyes(struct scene *s, int m, float dt)
         care_hits(s, bedtime, w / 2, 0.43f * h);
     } else hit(s, cx - sep - EW, cy - EH, cx + sep + EW, cy + EH, A_POKE, 0);
     fun.ambient = (deco && th != T_NONE && !bedtime) || sleepy || (fun.door_side && !fun.door_hidden) || (idle && poo_count())   /* (poops: the smell rising) */
-        || (idle && moon_shown(s, now_tm.tm_hour * 60 + now_tm.tm_min, sleepy_hour(&now_tm)));   /* (the moon: its stars, clouds drifting) */   /* (the door: twinkling) */   /* asleep: the breath, at the decorations' pace */
+        || (idle && moon_shown(s, now_tm.tm_hour * 60 + now_tm.tm_min, sleepy_hour(&now_tm)))   /* (the moon: its stars, clouds drifting) */
+        || groove || (idle && player_up(s) && s->mstate == 1);                                 /* (music groove & dancing note: ~15 fps) */
     return moving;
 }
 
@@ -1407,7 +1407,6 @@ int face_view(struct scene *s, float dt)
     princess_draw(s);                                          /* in front of the clock and the rest, walking past */
     if (m == M_IDLE) { princess_gift_draw(s); care_dim(s); }  /* her treat for it; lights out: all of it dimmed */
     if (s->face.poke_at && s->now - s->face.poke_at < POKE_MS + 400) moving = 1;
-    if (m == M_IDLE && !used && player_up(s) && s->mstate == 1) moving = 1;   /* (the note dancing) */
     return moving;
 }
 

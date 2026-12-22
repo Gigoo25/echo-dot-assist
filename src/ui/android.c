@@ -83,18 +83,18 @@ static JavaVM *vm;
 
 static jclass c_rect, c_session, c_sc, c_surface, c_sm, c_pm_stub, c_amn, c_list, c_cn, c_intent, c_ipm_stub, c_plist,
               c_obj, c_am, c_res, c_bitmap, c_config, c_canvas, c_tpaint, c_typeface, c_textutils, c_truncate,
-              c_bfactory, c_im, c_keyevent, c_clock, c_dmg, c_wm_stub, c_scb;
+              c_bfactory, c_bfopts, c_im, c_keyevent, c_clock, c_dmg, c_wm_stub, c_scb;
 static jmethodID m_below, m_rect, m_sleep, m_wake, m_bmp_copy, m_session, m_sc_init, m_open, m_close, m_layer, m_pos, m_show, m_hide, m_alpha, m_surface, m_copy,
                  m_service, m_pm_as, m_interactive, m_amn_default, m_tasks, m_start, m_size, m_get, m_cn_pkg,
                  m_intent0, m_intent, m_cat, m_classname, m_package, m_flags, m_ipm_as, m_query, m_plist_get,
                  m_tostring, m_am_init, m_am_add, m_am_close, m_res_system, m_res_dm, m_res_cfg, m_res_init,
                  m_res_text, m_res_draw, m_dr_bounds, m_dr_draw, m_bmp_create, m_bmp_crop, m_bmp_scale, m_bmp_recycle,
                  m_bmp_w, m_bmp_h, m_canvas, m_drawtext, m_tpaint, m_textsize, m_settf, m_measure, m_metrics,
-                 m_tf_create, m_ellipsize, m_decode, m_im_get, m_inject, m_key, m_uptime, m_dmg_get, m_dinfo,
+                 m_tf_create, m_ellipsize, m_decode, m_decode_opt, m_bfopts, m_im_get, m_inject, m_key, m_uptime, m_dmg_get, m_dinfo,
                  m_wm_as, m_overscan, m_scb_init, m_scb_name, m_scb_size, m_scb_format, m_scb_flags, m_scb_build, m_tasks1;
 static jfieldID f_base, f_ri_ai, f_ri_label, f_ri_labelres, f_ri_icon, f_pi_pkg, f_pi_name, f_pi_label, f_pi_labelres,
                 f_pi_icon, f_ci_app, f_app_src, f_app_flags, f_fm_ascent, f_fm_descent, f_cfg_alpha8, f_cfg_argb, f_tf_default,
-                f_trunc_end, f_di_w, f_di_h, f_di_rot;
+                f_trunc_end, f_di_w, f_di_h, f_di_rot, f_opt_bounds, f_opt_sample, f_opt_w, f_opt_h, f_opt_cfg;
 
 /* JV, CV: only where from <= ro.build.version.sdk < to (0: no bound), resolved there alone (NULL elsewhere): what Android
  * 9 (athena, SDK 28) changed of Android 7's (25) */
@@ -114,7 +114,7 @@ static const struct { jclass *v; const char *n; int from, to; } classes[] = {
     C(c_bitmap, "android/graphics/Bitmap"), C(c_config, "android/graphics/Bitmap$Config"),
     C(c_canvas, "android/graphics/Canvas"), C(c_tpaint, "android/text/TextPaint"), C(c_typeface, "android/graphics/Typeface"),
     C(c_textutils, "android/text/TextUtils"), C(c_truncate, "android/text/TextUtils$TruncateAt"),
-    C(c_bfactory, "android/graphics/BitmapFactory"), C(c_im, "android/hardware/input/InputManager"),
+    C(c_bfactory, "android/graphics/BitmapFactory"), C(c_bfopts, "android/graphics/BitmapFactory$Options"), C(c_im, "android/hardware/input/InputManager"),
     C(c_keyevent, "android/view/KeyEvent"), C(c_clock, "android/os/SystemClock"),
     C(c_dmg, "android/hardware/display/DisplayManagerGlobal"), C(c_wm_stub, "android/view/IWindowManager$Stub"),
     CV(c_scb, "android/view/SurfaceControl$Builder", 26, 0),
@@ -184,6 +184,8 @@ static const struct { jmethodID *v; const char *c, *n, *s; int st, from, to; } m
     J(m_tf_create, "android/graphics/Typeface", "create", "(Landroid/graphics/Typeface;I)Landroid/graphics/Typeface;", 1),
     J(m_ellipsize, "android/text/TextUtils", "ellipsize", "(Ljava/lang/CharSequence;Landroid/text/TextPaint;FLandroid/text/TextUtils$TruncateAt;)Ljava/lang/CharSequence;", 1),
     J(m_decode, "android/graphics/BitmapFactory", "decodeByteArray", "([BII)Landroid/graphics/Bitmap;", 1),
+    J(m_decode_opt, "android/graphics/BitmapFactory", "decodeByteArray", "([BIILandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;", 1),
+    J(m_bfopts, "android/graphics/BitmapFactory$Options", "<init>", "()V", 0),
     J(m_im_get, "android/hardware/input/InputManager", "getInstance", "()Landroid/hardware/input/InputManager;", 1),
     J(m_inject, "android/hardware/input/InputManager", "injectInputEvent", "(Landroid/view/InputEvent;I)Z", 0),
     J(m_key, "android/view/KeyEvent", "<init>", "(JJIII)V", 0),
@@ -221,6 +223,11 @@ static const struct { jfieldID *v; const char *c, *n, *s; int st; } fields[] = {
     F(f_di_w, "android/view/DisplayInfo", "logicalWidth", "I", 0),
     F(f_di_h, "android/view/DisplayInfo", "logicalHeight", "I", 0),
     F(f_di_rot, "android/view/DisplayInfo", "rotation", "I", 0),
+    F(f_opt_bounds, "android/graphics/BitmapFactory$Options", "inJustDecodeBounds", "Z", 0),
+    F(f_opt_sample, "android/graphics/BitmapFactory$Options", "inSampleSize", "I", 0),
+    F(f_opt_w, "android/graphics/BitmapFactory$Options", "outWidth", "I", 0),
+    F(f_opt_h, "android/graphics/BitmapFactory$Options", "outHeight", "I", 0),
+    F(f_opt_cfg, "android/graphics/BitmapFactory$Options", "inPreferredConfig", "Landroid/graphics/Bitmap$Config;", 0),
 };
 
 static void say(const char *fmt, ...)                         /* a line to hassmic: its log (one line: Java's words may have more) */
@@ -602,11 +609,34 @@ static void p_image(void *ctx, const char *key, int px)
 
 /* decoding, on a thread of its own: jobs in, pictures out (both under img_lock), the UI woken through the pipe */
 #define IMG_JOBS_MAX 32
-struct img_job { char key[40]; int px[8], n; uint8_t *data; size_t len; uint32_t *out[8]; struct img_job *next; };
+struct img_job { char key[40]; int px[8], n, is_art; unsigned seq; uint8_t *data; size_t len; uint32_t *out[8]; struct img_job *next; };
 static struct img_job *jobs_in, *jobs_out;
 static int jobs_in_n;
+static unsigned art_seq;                                         /* UI thread: drops stale async artwork decodes */
 static pthread_mutex_t img_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t img_cv = PTHREAD_COND_INITIALIZER;
+
+/* decode with inJustDecodeBounds + power-of-2 inSampleSize so huge covers never spike the ART heap */
+static jobject decode_sampled(JNIEnv *env, jbyteArray arr, jsize len, int target_px)
+{
+    jobject opts = (*env)->NewObject(env, c_bfopts, m_bfopts);
+    if (failed(env, "BitmapFactory.Options") || !opts)
+        return (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)len);
+    (*env)->SetBooleanField(env, opts, f_opt_bounds, JNI_TRUE);
+    jobject probe = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode_opt, arr, 0, (jint)len, opts);
+    if (probe) { bmp_recycle(env, probe); (*env)->DeleteLocalRef(env, probe); }
+    if (failed(env, "decode bounds")) { (*env)->DeleteLocalRef(env, opts); return NULL; }
+    int ow = (*env)->GetIntField(env, opts, f_opt_w), oh = (*env)->GetIntField(env, opts, f_opt_h);
+    int m = ow < oh ? ow : oh, sample = 1;
+    if (m <= 0) { (*env)->DeleteLocalRef(env, opts); return NULL; }
+    if (target_px > 0) while (m / (sample * 2) >= target_px) sample *= 2;
+    (*env)->SetBooleanField(env, opts, f_opt_bounds, JNI_FALSE);
+    (*env)->SetIntField(env, opts, f_opt_sample, sample);
+    (*env)->SetObjectField(env, opts, f_opt_cfg, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb));
+    jobject bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode_opt, arr, 0, (jint)len, opts);
+    (*env)->DeleteLocalRef(env, opts);
+    return bmp;
+}
 
 /* a decoded bitmap cut square from its middle and scaled to px: opaque pixels in the buffer's layout, or NULL */
 static uint32_t *square(JNIEnv *env, jobject bmp, int px)
@@ -657,11 +687,14 @@ static void *decode_thread(void *arg)
             jbyteArray arr = (*env)->NewByteArray(env, (jsize)j->len);
             if (arr) {
                 (*env)->SetByteArrayRegion(env, arr, 0, (jsize)j->len, (const jbyte *)j->data);
-                jobject bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)j->len);
+                int max_px = j->is_art ? ART_PX : 0;
+                for (int i = 0; !j->is_art && i < j->n; i++) if (j->px[i] > max_px) max_px = j->px[i];
+                jobject bmp = decode_sampled(env, arr, (jsize)j->len, max_px);
                 if (!failed(env, "decode") && bmp) {
-                    for (int i = 0; i < j->n; i++) j->out[i] = square(env, bmp, j->px[i]);
+                    if (j->is_art) j->out[0] = square(env, bmp, ART_PX);
+                    else for (int i = 0; i < j->n; i++) j->out[i] = square(env, bmp, j->px[i]);
                     bmp_recycle(env, bmp);
-                }
+                } else if (j->is_art) say("artwork: %zu bytes that do not decode", j->len);
             }
             (*env)->ExceptionClear(env);
             (*env)->PopLocalFrame(env, NULL);
@@ -698,6 +731,37 @@ static void image_came(const char *key, int size, uint8_t *data, size_t len)
     if (drop) { free(drop->data); free(drop); }
 }
 
+/* Sendspin album art decoded off the UI thread so track changes never stall frames or pings (takes the bytes) */
+static void art_came(struct scene *s, uint8_t *data, size_t len)
+{
+    unsigned seq = ++art_seq;
+    struct img_job *drop = NULL;
+    if (!data || !len) {
+        free(data);
+        pthread_mutex_lock(&img_lock);
+        for (struct img_job **p = &jobs_in; *p; ) {
+            if ((*p)->is_art) { drop = *p; *p = drop->next; jobs_in_n--; break; }
+            p = &(*p)->next;
+        }
+        pthread_mutex_unlock(&img_lock);
+        if (drop) { free(drop->data); free(drop); }
+        scene_art(s, NULL, 0, 0);
+        return;
+    }
+    struct img_job *j = calloc(1, sizeof *j);
+    if (!j) { free(data); scene_art(s, NULL, 0, 0); return; }
+    j->is_art = 1; j->n = 1; j->seq = seq; j->data = data; j->len = len;
+    pthread_mutex_lock(&img_lock);
+    for (struct img_job **p = &jobs_in; *p; ) {                  /* newest track art replaces any queued one */
+        if ((*p)->is_art) { drop = *p; *p = drop->next; jobs_in_n--; break; }
+        p = &(*p)->next;
+    }
+    j->next = jobs_in; jobs_in = j; jobs_in_n++;
+    pthread_cond_signal(&img_cv);
+    pthread_mutex_unlock(&img_lock);
+    if (drop) { free(drop->data); free(drop); }
+}
+
 static void images_done(struct scene *s)                        /* UI thread: what the decoder made */
 {
     pthread_mutex_lock(&img_lock);
@@ -705,7 +769,12 @@ static void images_done(struct scene *s)                        /* UI thread: wh
     pthread_mutex_unlock(&img_lock);
     while (j) {
         struct img_job *nx = j->next;
-        for (int i = 0; i < j->n; i++) scene_image(s, j->key, j->px[i], j->out[i], j->out[i] ? j->px[i] : 0, j->out[i] ? j->px[i] : 0);
+        if (j->is_art) {
+            if (j->seq == art_seq) scene_art(s, j->out[0], j->out[0] ? ART_PX : 0, j->out[0] ? ART_PX : 0);
+            else free(j->out[0]);
+        } else {
+            for (int i = 0; i < j->n; i++) scene_image(s, j->key, j->px[i], j->out[i], j->out[i] ? j->px[i] : 0, j->out[i] ? j->px[i] : 0);
+        }
         free(j); j = nx;
     }
 }
@@ -824,24 +893,6 @@ static int p_sleep(void *ctx)
 
 static const struct ui_platform plat = { p_text, p_launch, p_back, p_send, p_apps, p_image, p_screenshot, p_sleep, p_measure };
 
-/* artwork: JPEG/PNG/BMP bytes -> ART_PX square (the middle of it), the buffer's layout */
-static void art(struct scene *s, const uint8_t *b, size_t n)
-{
-    JNIEnv *env = ui_env; uint32_t *px = NULL; jobject bmp = NULL;
-    if (!n) { scene_art(s, NULL, 0, 0); return; }
-    if ((*env)->PushLocalFrame(env, 16)) { scene_art(s, NULL, 0, 0); return; }
-    jbyteArray arr = (*env)->NewByteArray(env, (jsize)n);
-    if (!arr) goto out;
-    (*env)->SetByteArrayRegion(env, arr, 0, (jsize)n, (const jbyte *)b);
-    bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)n);
-    if (failed(env, "decode") || !bmp) { say("artwork: %zu bytes that do not decode", n); goto out; }
-    px = square(env, bmp, ART_PX);
-out:
-    bmp_recycle(env, bmp);
-    scene_art(s, px, ART_PX, ART_PX);                           /* NULL (it did not decode): none, not the last track's */
-    (*env)->ExceptionClear(env);
-    (*env)->PopLocalFrame(env, NULL);
-}
 /* ---------------------------------------------------------------- the layers */
 
 struct layer { jobject sc; ANativeWindow *win; int w, h, shown; };
@@ -1054,7 +1105,9 @@ static void *ui_main(void *arg)
         say("screen: portrait at start: the layout is made for landscape and stays small until the UI starts again");
     p_apps(NULL);                                               /* the page's home app choice: the apps at once */
 
-    static uint8_t in[ART_MAX + 4096]; size_t have = 0, art_need = 0, band_need = 0, img_need = 0; int shown = -1, img_size = 0; char img_key[40] = "";
+    size_t in_cap = 16384; uint8_t *in = malloc(in_cap);
+    if (!in) exit(8);
+    size_t have = 0, art_need = 0, band_need = 0, img_need = 0; int shown = -1, img_size = 0; char img_key[40] = "";
     long long next_front = 0, wake_watch = 0, frame_at = 0, hold_t0 = 0, next_hold = 0, next_touch = 0; int holding = 0, grip_as = 0;
     float words_alpha = -1;
     for (;;) {
@@ -1129,7 +1182,12 @@ static void *ui_main(void *arg)
         } else if (t.fd >= 0 && p[2].revents) touch_read(&t, s);
         if (t.fd < 0 && now >= next_touch) { if (touch_open(&t, NULL, 0) >= 0) scene_words_grab(s, 0); next_touch = now + 5000; }
         if (p[0].revents) {
-            ssize_t r = read(0, in + have, sizeof in - have);
+            size_t need = band_need ? band_need : art_need ? art_need : img_need;
+            if (need + 4096 > in_cap && need <= ART_MAX) {
+                size_t nc = need + 4096; uint8_t *ni = realloc(in, nc);
+                if (ni) { in = ni; in_cap = nc; }
+            }
+            ssize_t r = read(0, in + have, in_cap - have);
             if (r <= 0) break;                                   /* hassmic is gone: so is the layer */
             have += (size_t)r;
             size_t at = 0;                                       /* what is used of in[]; moved down once a read */
@@ -1143,7 +1201,9 @@ static void *ui_main(void *arg)
                 }
                 if (art_need) {                                  /* an image after "art <n>" */
                     if (left < art_need) break;
-                    art(s, in + at, art_need);
+                    uint8_t *data = malloc(art_need);
+                    if (data) memcpy(data, in + at, art_need);
+                    art_came(s, data, data ? art_need : 0);
                     at += art_need; art_need = 0;
                     continue;
                 }
@@ -1156,7 +1216,7 @@ static void *ui_main(void *arg)
                     continue;
                 }
                 uint8_t *nl = memchr(in + at, '\n', left);
-                if (!nl) { if (at == 0 && have == sizeof in) have = 0; break; }
+                if (!nl) { if (at == 0 && have == in_cap) have = 0; break; }
                 *nl = 0;
                 char *l = (char *)in + at;
                 at = (size_t)(nl - in) + 1;
@@ -1166,7 +1226,7 @@ static void *ui_main(void *arg)
                 } else if (!strncmp(l, "art ", 4)) {
                     long n = atol(l + 4);
                     if (n > 0 && n <= ART_MAX) art_need = (size_t)n;
-                    else if (!n) art(s, NULL, 0);
+                    else if (!n) art_came(s, NULL, 0);
                 } else if (!strncmp(l, "img ", 4)) {
                     long n = -1; img_size = 0;
                     if (sscanf(l + 4, "%39s %ld %d", img_key, &n, &img_size) >= 2 && n > 0 && n <= ART_MAX) img_need = (size_t)n;
@@ -1179,6 +1239,10 @@ static void *ui_main(void *arg)
                 }
             }
             memmove(in, in + at, have - at); have -= at;
+            if (!have && !band_need && !art_need && !img_need && in_cap > 65536) {
+                uint8_t *ni = realloc(in, 16384);
+                if (ni) { in = ni; in_cap = 16384; }
+            }
         }
     }
     exit(0);

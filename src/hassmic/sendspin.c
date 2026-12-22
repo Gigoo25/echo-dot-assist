@@ -638,7 +638,7 @@ struct session {
     /* metadata@v1: what the server said so far (it sends changes), the track's position by our clock at m_at (raw_us) */
     char m_title[256], m_artist[256], m_album[256];
     long long m_pos, m_dur, m_at; int m_speed, m_known;
-    uint8_t *frag; size_t frag_len; int frag_on;     /* a fragmented message being put together: its type byte, then data */
+    uint8_t *frag; size_t frag_len, frag_cap; int frag_on;     /* a fragmented message being put together: its type byte, then data */
     /* artwork@v1, 1.0: an image comes as an announce (its time, its size) and parts; done, it waits for its time (the
      * server announces up to 20 s ahead: the next track's cover) in due, which the time thread shows (art_lock) */
     uint8_t *art_in; size_t art_size, art_len; long long art_ts; int art_on;
@@ -1391,11 +1391,21 @@ static int on_fragment(struct session *s, const uint8_t *p, size_t n, long long 
         s->frag_len = 0; s->frag_on = 1;
     }
     if (s->frag_len + (n - off) > FRAG_MAX) return 0;
-    if (!s->frag && !(s->frag = malloc(FRAG_MAX + 1))) return 0;
+    size_t need = s->frag_len + (n - off) + 1;
+    if (need > s->frag_cap) {
+        size_t cap = s->frag_cap ? s->frag_cap * 2 : 65536;
+        while (cap < need) cap *= 2;
+        if (cap > FRAG_MAX + 1) cap = FRAG_MAX + 1;
+        uint8_t *nb = realloc(s->frag, cap);
+        if (!nb) return 0;
+        s->frag = nb; s->frag_cap = cap;
+    }
     memcpy(s->frag + s->frag_len, p + off, n - off); s->frag_len += n - off;
     if (!last) return 1;
     s->frag_on = 0;
-    return on_message(s, s->frag, s->frag_len, t_recv);
+    int rc = on_message(s, s->frag, s->frag_len, t_recv);
+    free(s->frag); s->frag = NULL; s->frag_cap = 0;
+    return rc;
 }
 
 static void *serve(void *arg)
