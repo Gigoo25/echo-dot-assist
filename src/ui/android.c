@@ -320,9 +320,16 @@ static int wake_pipe[2] = { -1, -1 };
 static struct ui_app *loaded_apps; static int loaded_n; static pthread_mutex_t apps_lock = PTHREAD_MUTEX_INITIALIZER;
 static int apps_busy;
 
+static void bmp_recycle(JNIEnv *env, jobject bmp)
+{
+    if (!bmp) return;
+    (*env)->CallVoidMethod(env, bmp, m_bmp_recycle);
+    (*env)->ExceptionClear(env);
+}
+
 static int p_text(void *ctx, const char *s, int px, int bold, int maxw, struct ui_text *out)
 {
-    (void)ctx; JNIEnv *env = ui_env; int rc = -1;
+    (void)ctx; JNIEnv *env = ui_env; int rc = -1; jobject bmp = NULL;
     if ((*env)->PushLocalFrame(env, 16)) return -1;
     jobject paint = (*env)->NewObject(env, c_tpaint, m_tpaint, 1 | 128);      /* ANTI_ALIAS | SUBPIXEL_TEXT */
     if (failed(env, "TextPaint")) goto out;
@@ -338,7 +345,7 @@ static int p_text(void *ctx, const char *s, int px, int bold, int maxw, struct u
     float asc = (*env)->GetFloatField(env, fm, f_fm_ascent), desc = (*env)->GetFloatField(env, fm, f_fm_descent);
     int w = (int)((*env)->CallFloatMethod(env, paint, m_measure, line) + 1.5f), h = px;
     if (w <= 1 || w > 4096) goto out;
-    jobject bmp = (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_create, w, h, (*env)->GetStaticObjectField(env, c_config, f_cfg_alpha8));
+    bmp = (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_create, w, h, (*env)->GetStaticObjectField(env, c_config, f_cfg_alpha8));
     if (failed(env, "bitmap") || !bmp) goto out;
     jobject canvas = (*env)->NewObject(env, c_canvas, m_canvas, bmp);
     float base = (h - (desc - asc)) / 2 - asc;                  /* the line centred in px */
@@ -352,8 +359,8 @@ static int p_text(void *ctx, const char *s, int px, int bold, int maxw, struct u
         out->w = w; out->h = h; out->stride = w; rc = 0;
     }
     AndroidBitmap_unlockPixels(env, bmp);
-    (*env)->CallVoidMethod(env, bmp, m_bmp_recycle);
 out:
+    bmp_recycle(env, bmp);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
     return rc;
@@ -473,11 +480,11 @@ static void p_send(void *ctx, const char *line) { (void)ctx; printf("%s\n", line
 /* a drawable into ICON_PX x ICON_PX, premultiplied as the buffer wants it (RGBA bytes = our layout) */
 static uint32_t *render_icon(JNIEnv *env, jobject res, int id)
 {
-    uint32_t *px = NULL;
+    uint32_t *px = NULL; jobject bmp = NULL;
     if (!id || (*env)->PushLocalFrame(env, 8)) return NULL;
     jobject d = (*env)->CallObjectMethod(env, res, m_res_draw, id, 320, NULL);    /* xhdpi: 96 px for a 48 dp icon */
     if (failed(env, "icon") || !d) goto out;
-    jobject bmp = (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_create, ICON_PX, ICON_PX, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb));
+    bmp = (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_create, ICON_PX, ICON_PX, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb));
     if (failed(env, "icon bitmap") || !bmp) goto out;
     jobject canvas = (*env)->NewObject(env, c_canvas, m_canvas, bmp);
     (*env)->CallVoidMethod(env, d, m_dr_bounds, 0, 0, ICON_PX, ICON_PX);
@@ -489,8 +496,8 @@ static uint32_t *render_icon(JNIEnv *env, jobject res, int id)
             for (int y = 0; y < ICON_PX; y++) memcpy(px + y * ICON_PX, (uint8_t *)p + (size_t)y * bi.stride, ICON_PX * 4);
         AndroidBitmap_unlockPixels(env, bmp);
     }
-    (*env)->CallVoidMethod(env, bmp, m_bmp_recycle);
 out:
+    bmp_recycle(env, bmp);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
     return px;
@@ -594,32 +601,44 @@ static void p_image(void *ctx, const char *key, int px)
 }
 
 /* decoding, on a thread of its own: jobs in, pictures out (both under img_lock), the UI woken through the pipe */
+#define IMG_JOBS_MAX 32
 struct img_job { char key[40]; int px[8], n; uint8_t *data; size_t len; uint32_t *out[8]; struct img_job *next; };
 static struct img_job *jobs_in, *jobs_out;
+static int jobs_in_n;
 static pthread_mutex_t img_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t img_cv = PTHREAD_COND_INITIALIZER;
 
 /* a decoded bitmap cut square from its middle and scaled to px: opaque pixels in the buffer's layout, or NULL */
 static uint32_t *square(JNIEnv *env, jobject bmp, int px)
 {
-    uint32_t *out = NULL;
-    if ((*env)->PushLocalFrame(env, 8)) return NULL;
+    uint32_t *out = NULL; jobject sq = NULL, sc = NULL, cp = NULL;
+    if ((*env)->PushLocalFrame(env, 12)) return NULL;
     int w = (*env)->CallIntMethod(env, bmp, m_bmp_w), h = (*env)->CallIntMethod(env, bmp, m_bmp_h), m = w < h ? w : h;
     if (m <= 0 || px <= 0 || px > 1024) goto out;
-    jobject sq = w != h ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_crop, bmp, (w - m) / 2, (h - m) / 2, m, m) : bmp;
-    jobject sc = sq && m != px ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_scale, sq, px, px, JNI_TRUE) : sq;
+    sq = w != h ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_crop, bmp, (w - m) / 2, (h - m) / 2, m, m) : bmp;
+    if (failed(env, "crop") || !sq) goto out;
+    sc = m != px ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_scale, sq, px, px, JNI_TRUE) : sq;
     if (failed(env, "scale") || !sc) goto out;
     AndroidBitmapInfo bi; void *p;
-    if (!AndroidBitmap_getInfo(env, sc, &bi) && bi.format == ANDROID_BITMAP_FORMAT_RGBA_8888 && (int)bi.width == px && (int)bi.height == px &&
-        !AndroidBitmap_lockPixels(env, sc, &p)) {
+    if (AndroidBitmap_getInfo(env, sc, &bi)) goto out;
+    jobject use = sc;
+    if (bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+        cp = (*env)->CallObjectMethod(env, sc, m_bmp_copy, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb), JNI_FALSE);
+        if (failed(env, "copy") || !cp || AndroidBitmap_getInfo(env, cp, &bi) || bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) goto out;
+        use = cp;
+    }
+    if ((int)bi.width == px && (int)bi.height == px && !AndroidBitmap_lockPixels(env, use, &p)) {
         if ((out = malloc((size_t)px * px * 4)))
             for (int y = 0; y < px; y++) {
                 uint32_t *d = out + (size_t)y * px; const uint32_t *r = (const uint32_t *)((uint8_t *)p + (size_t)y * bi.stride);
                 for (int x = 0; x < px; x++) d[x] = r[x] | 0xFF000000u;
             }
-        AndroidBitmap_unlockPixels(env, sc);
+        AndroidBitmap_unlockPixels(env, use);
     }
 out:
+    if (cp) bmp_recycle(env, cp);
+    if (sc && sc != sq && sc != bmp) bmp_recycle(env, sc);
+    if (sq && sq != bmp) bmp_recycle(env, sq);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
     return out;
@@ -632,14 +651,17 @@ static void *decode_thread(void *arg)
     for (;;) {
         pthread_mutex_lock(&img_lock);
         while (!jobs_in) pthread_cond_wait(&img_cv, &img_lock);
-        struct img_job *j = jobs_in; jobs_in = j->next;
+        struct img_job *j = jobs_in; jobs_in = j->next; jobs_in_n--;
         pthread_mutex_unlock(&img_lock);
         if (j->len && !(*env)->PushLocalFrame(env, 16)) {
             jbyteArray arr = (*env)->NewByteArray(env, (jsize)j->len);
             if (arr) {
                 (*env)->SetByteArrayRegion(env, arr, 0, (jsize)j->len, (const jbyte *)j->data);
                 jobject bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)j->len);
-                if (!failed(env, "decode") && bmp) for (int i = 0; i < j->n; i++) j->out[i] = square(env, bmp, j->px[i]);
+                if (!failed(env, "decode") && bmp) {
+                    for (int i = 0; i < j->n; i++) j->out[i] = square(env, bmp, j->px[i]);
+                    bmp_recycle(env, bmp);
+                }
             }
             (*env)->ExceptionClear(env);
             (*env)->PopLocalFrame(env, NULL);
@@ -663,7 +685,17 @@ static void image_came(const char *key, int size, uint8_t *data, size_t len)
         else i++;
     }
     if (!j->n) { free(data); free(j); return; }                  /* asked for and then no longer wanted */
-    pthread_mutex_lock(&img_lock); j->next = jobs_in; jobs_in = j; pthread_cond_signal(&img_cv); pthread_mutex_unlock(&img_lock);
+    struct img_job *drop = NULL;
+    pthread_mutex_lock(&img_lock);
+    j->next = jobs_in; jobs_in = j; jobs_in_n++;
+    if (jobs_in_n > IMG_JOBS_MAX) {                              /* cap queued compressed buffers while scrolling */
+        struct img_job **p = &jobs_in;
+        while (*p && (*p)->next) p = &(*p)->next;
+        if (*p) { drop = *p; *p = NULL; jobs_in_n--; }
+    }
+    pthread_cond_signal(&img_cv);
+    pthread_mutex_unlock(&img_lock);
+    if (drop) { free(drop->data); free(drop); }
 }
 
 static void images_done(struct scene *s)                        /* UI thread: what the decoder made */
@@ -686,26 +718,30 @@ static uint8_t ref_lum[TH * TH]; static int ref_ok; static char ref_pkg[96], fro
 /* the layers under ours (the app's own pixels, never our layers or the band's), TH x TH, as luminance: 0 ok */
 static int below(JNIEnv *env, uint8_t *lum)
 {
-    int rc = -1;
+    int rc = -1; jobject bmp = NULL, cp = NULL;
     if ((*env)->PushLocalFrame(env, 8)) return -1;
     jobject r = (*env)->NewObject(env, c_rect, m_rect);
-    jobject bmp = r ? (*env)->CallStaticObjectMethod(env, c_sc, m_below, r, TH, TH, 0, LAYER - 1, JNI_FALSE, 0) : NULL;
+    bmp = r ? (*env)->CallStaticObjectMethod(env, c_sc, m_below, r, TH, TH, 0, LAYER - 1, JNI_FALSE, 0) : NULL;
     if (failed(env, "screenshot below") || !bmp) goto out;
     AndroidBitmapInfo bi; void *p;
     if (AndroidBitmap_getInfo(env, bmp, &bi)) goto out;
+    jobject use = bmp;
     if (bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
-        bmp = (*env)->CallObjectMethod(env, bmp, m_bmp_copy, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb), JNI_FALSE);
-        if (failed(env, "screenshot copy") || !bmp || AndroidBitmap_getInfo(env, bmp, &bi) || bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) goto out;
+        cp = (*env)->CallObjectMethod(env, bmp, m_bmp_copy, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb), JNI_FALSE);
+        if (failed(env, "screenshot copy") || !cp || AndroidBitmap_getInfo(env, cp, &bi) || bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) goto out;
+        use = cp;
     }
-    if ((int)bi.width != TH || (int)bi.height != TH || AndroidBitmap_lockPixels(env, bmp, &p)) goto out;
+    if ((int)bi.width != TH || (int)bi.height != TH || AndroidBitmap_lockPixels(env, use, &p)) goto out;
     for (int y = 0; y < TH; y++)
         for (int x = 0; x < TH; x++) {
             uint32_t c = ((const uint32_t *)((uint8_t *)p + (size_t)y * bi.stride))[x];
             lum[y * TH + x] = (uint8_t)(((c & 255) * 54 + (c >> 8 & 255) * 183 + (c >> 16 & 255) * 19) >> 8);
         }
-    AndroidBitmap_unlockPixels(env, bmp);
+    AndroidBitmap_unlockPixels(env, use);
     rc = 0;
 out:
+    bmp_recycle(env, cp);
+    bmp_recycle(env, bmp);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
     return rc;
@@ -727,19 +763,21 @@ static int drawn(JNIEnv *env)
  * under ours only (as below()), since ours still shows while an app's first frames are held */
 static void p_screenshot(void *ctx)
 {
-    (void)ctx; JNIEnv *env = ui_env;
+    (void)ctx; JNIEnv *env = ui_env; jobject bmp = NULL, cp = NULL;
     int nw = disp_rot & 1 ? disp_h : disp_w, nh = disp_rot & 1 ? disp_w : disp_h;
     if ((*env)->PushLocalFrame(env, 8)) return;
     jobject r = (*env)->NewObject(env, c_rect, m_rect);
-    jobject bmp = r ? (*env)->CallStaticObjectMethod(env, c_sc, m_below, r, nw, nh, 0, LAYER - 1, JNI_FALSE, 0) : NULL;
+    bmp = r ? (*env)->CallStaticObjectMethod(env, c_sc, m_below, r, nw, nh, 0, LAYER - 1, JNI_FALSE, 0) : NULL;
     if (failed(env, "screenshot") || !bmp) goto out;
     AndroidBitmapInfo bi; void *p;
     if (AndroidBitmap_getInfo(env, bmp, &bi)) goto out;
+    jobject use = bmp;
     if (bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {          /* 565 and the like: as ARGB first */
-        bmp = (*env)->CallObjectMethod(env, bmp, m_bmp_copy, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb), JNI_FALSE);
-        if (failed(env, "screenshot copy") || !bmp || AndroidBitmap_getInfo(env, bmp, &bi) || bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) goto out;
+        cp = (*env)->CallObjectMethod(env, bmp, m_bmp_copy, (*env)->GetStaticObjectField(env, c_config, f_cfg_argb), JNI_FALSE);
+        if (failed(env, "screenshot copy") || !cp || AndroidBitmap_getInfo(env, cp, &bi) || bi.format != ANDROID_BITMAP_FORMAT_RGBA_8888) goto out;
+        use = cp;
     }
-    if ((int)bi.width != nw || (int)bi.height != nh || AndroidBitmap_lockPixels(env, bmp, &p)) goto out;
+    if ((int)bi.width != nw || (int)bi.height != nh || AndroidBitmap_lockPixels(env, use, &p)) goto out;
     uint32_t *px = malloc((size_t)disp_w * layer_h * 4);
     if (px) {
         for (int y = 0; y < layer_h; y++)
@@ -755,9 +793,11 @@ static void p_screenshot(void *ctx)
             }
         scene_backdrop(the_scene, px, disp_w, layer_h);
     }
-    AndroidBitmap_unlockPixels(env, bmp);
+    AndroidBitmap_unlockPixels(env, use);
     ref_ok = !below(env, ref_lum); snprintf(ref_pkg, sizeof ref_pkg, "%s", front);   /* what it looks like drawn */
 out:
+    bmp_recycle(env, cp);
+    bmp_recycle(env, bmp);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
 }
@@ -787,30 +827,17 @@ static const struct ui_platform plat = { p_text, p_launch, p_back, p_send, p_app
 /* artwork: JPEG/PNG/BMP bytes -> ART_PX square (the middle of it), the buffer's layout */
 static void art(struct scene *s, const uint8_t *b, size_t n)
 {
-    JNIEnv *env = ui_env; uint32_t *px = NULL;
+    JNIEnv *env = ui_env; uint32_t *px = NULL; jobject bmp = NULL;
     if (!n) { scene_art(s, NULL, 0, 0); return; }
     if ((*env)->PushLocalFrame(env, 16)) { scene_art(s, NULL, 0, 0); return; }
     jbyteArray arr = (*env)->NewByteArray(env, (jsize)n);
     if (!arr) goto out;
     (*env)->SetByteArrayRegion(env, arr, 0, (jsize)n, (const jbyte *)b);
-    jobject bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)n);
+    bmp = (*env)->CallStaticObjectMethod(env, c_bfactory, m_decode, arr, 0, (jint)n);
     if (failed(env, "decode") || !bmp) { say("artwork: %zu bytes that do not decode", n); goto out; }
-    int w = (*env)->CallIntMethod(env, bmp, m_bmp_w), h = (*env)->CallIntMethod(env, bmp, m_bmp_h), m = w < h ? w : h;
-    if (m <= 0) goto out;
-    jobject sq = (w != h) ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_crop, bmp, (w - m) / 2, (h - m) / 2, m, m) : bmp;
-    jobject sc = sq && m != ART_PX ? (*env)->CallStaticObjectMethod(env, c_bitmap, m_bmp_scale, sq, ART_PX, ART_PX, JNI_TRUE) : sq;
-    if (failed(env, "scale") || !sc) goto out;
-    AndroidBitmapInfo bi; void *p;
-    if (!AndroidBitmap_getInfo(env, sc, &bi) && bi.format == ANDROID_BITMAP_FORMAT_RGBA_8888 && bi.width == ART_PX && bi.height == ART_PX &&
-        !AndroidBitmap_lockPixels(env, sc, &p)) {
-        if ((px = malloc(ART_PX * ART_PX * 4)))
-            for (int y = 0; y < ART_PX; y++) {
-                uint32_t *d = px + y * ART_PX; const uint32_t *r = (const uint32_t *)((uint8_t *)p + (size_t)y * bi.stride);
-                for (int x = 0; x < ART_PX; x++) d[x] = r[x] | 0xFF000000u;
-            }
-        AndroidBitmap_unlockPixels(env, sc);
-    }
+    px = square(env, bmp, ART_PX);
 out:
+    bmp_recycle(env, bmp);
     scene_art(s, px, ART_PX, ART_PX);                           /* NULL (it did not decode): none, not the last track's */
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);

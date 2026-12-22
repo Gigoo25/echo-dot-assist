@@ -318,7 +318,6 @@ static struct rect diff(struct scene *s)
     int na = s->n[!s->cur], nb = s->n[s->cur];
     struct rect d = { 0, 0, 0, 0 };
     static unsigned char seen[MAXITEMS];
-    for (int i = 0; i < MAXID; i++) s->idx[i] = -1;
     for (int i = 0; i < na; i++) { s->idx[a[i].id] = (int16_t)i; seen[i] = 0; }
     for (int i = 0; i < nb; i++) {
         int j = s->idx[b[i].id];
@@ -329,7 +328,10 @@ static struct rect diff(struct scene *s)
         }
         d = rect_or(d, b[i].box);
     }
-    for (int j = 0; j < na; j++) if (!seen[j]) d = rect_or(d, a[j].box);
+    for (int j = 0; j < na; j++) {
+        if (!seen[j]) d = rect_or(d, a[j].box);
+        s->idx[a[j].id] = -1;
+    }
     return d;
 }
 
@@ -1100,6 +1102,7 @@ struct scene *scene_new(int w, int h, int band, const struct ui_platform *p, voi
 {
     struct scene *s = calloc(1, sizeof *s);
     if (!s) return NULL;
+    memset(s->idx, 0xFF, sizeof s->idx);
     s->p = p; s->ctx = ctx; kiosk[0] = 0; home_chosen = home_known = home_new = 0;
     scene_resize(s, w, h, band);
     s->rnd = 0x9E3779B9u ^ (unsigned)now; if (!s->rnd) s->rnd = 1;

@@ -157,12 +157,13 @@ static int send_frame(struct ws *w, int opcode, const void *data, size_t len)
     else { h[1] = 127; for (int i = 0; i < 8; i++) h[2 + i] = (uint64_t)len >> (56 - 8 * i); hl = 10; }
     pthread_mutex_lock(&w->wlock);
     if (w->client) {                                    /* client frames are masked */
-        uint8_t *m = malloc(len ? len : 1);
+        uint8_t sb[512];
+        uint8_t *m = len <= sizeof sb ? sb : malloc(len);
         if (!m) { pthread_mutex_unlock(&w->wlock); return -1; }
         ws_random(mask, 4); h[1] |= 0x80; memcpy(h + hl, mask, 4); hl += 4;
         for (size_t i = 0; i < len; i++) m[i] = ((const uint8_t *)data)[i] ^ mask[i & 3];
         rc = w_write_all(w->fd, w->tls, h, hl) < 0 || (len && w_write_all(w->fd, w->tls, m, len) < 0) ? -1 : 0;
-        free(m);
+        if (m != sb) free(m);
     } else rc = w_write_all(w->fd, w->tls, h, hl) < 0 || (len && w_write_all(w->fd, w->tls, data, len) < 0) ? -1 : 0;
     /* A frame not sent whole leaves the stream broken: the connection ends here (the reader sees its end), and no
      * later frame follows the piece (tls.c refuses one while a record is pending, a review 2026-11-26) */
@@ -186,6 +187,7 @@ static int skip(struct ws *w, uint64_t n)
 int ws_recv(struct ws *w, int *opcode, uint8_t **data, size_t *len)
 {
     size_t total = 0; int first_op = 0, over = 0;
+    if (w->cap > 262144) { uint8_t *nb = realloc(w->buf, 65536); if (nb) { w->buf = nb; w->cap = 65536; } }
     for (;;) {
         uint8_t h[2], ext[8], mask[4]; uint64_t n;
         if (w_read_full(w->fd, w->tls, w->rcv_ms, h, 2) != 2) return 0;

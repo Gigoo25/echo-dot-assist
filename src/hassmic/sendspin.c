@@ -237,12 +237,16 @@ static void drift_save(const double d[2], double kept[2])
  * queue leaves out from then on: timed before that, every stream's second chunk came 135-139 ms early, a resync with
  * that much silence after the first 25 ms of music (2026-11-04).  Done once the queue fell by
  * 100 ms, and 30 ms after that: the burst comes in one go.  The log says how much of it went at once, for other models. */
-static void prime_output(void)
+static int prime_output(void)
 {
     static const int16_t zero[RATE / 50 * CHANNELS];           /* 20 ms: a slot of audio_android.c's each */
     long long p = music_prime_us();
-    if (p <= 0) return;
-    for (long long f = p * RATE / 1000000; f > 0; ) { size_t n = f > RATE / 50 ? RATE / 50 : (size_t)f; music_write(zero, n * FRAME); f -= n; }
+    if (p <= 0) return 0;
+    for (long long f = p * RATE / 1000000; f > 0; ) {
+        size_t n = f > RATE / 50 ? RATE / 50 : (size_t)f;
+        if (music_write(zero, n * FRAME) < 0) return -1;
+        f -= n;
+    }
     long long t0 = raw_us(), first = 0, q;
     while ((q = music_queued_us()) > p - 100000 && raw_us() - t0 < 1000000 && atomic_load(&stream_on)) {
         if (!first && q < p) first = raw_us();
@@ -253,6 +257,7 @@ static void prime_output(void)
     q = music_queued_us();
     long long at_once = p - q - (raw_us() - first);
     LOGT(LOG_MUSIC, "sendspin: output primed with %lld ms of silence, %lld ms of it taken at once\n", p / 1000, at_once > 0 ? at_once / 1000 : 0);
+    return 0;
 }
 
 /* Each chunk is due at its timestamp.  A snap (the start, an underrun, a new delay, an error past SNAP_US) pads with
@@ -288,7 +293,11 @@ static void *player_thread(void *arg)
         }
         if (!c) continue;
         if (!tf_synced(NULL)) { free(c); continue; }
-        if (!open) { if (music_open(RATE, CHANNELS)) { free(c); usleep(200000); continue; } open = 1; atomic_store(&snap_next, 1); prime_output(); }
+        if (!open) {
+            if (music_open(RATE, CHANNELS)) { free(c); usleep(200000); continue; }
+            open = 1; atomic_store(&snap_next, 1);
+            if (prime_output() < 0) { music_close(); open = 0; free(c); usleep(200000); continue; }
+        }
 
         while (music_queued_us() > MIXER_TARGET_US && atomic_load(&stream_on)) usleep(5000);
 
@@ -312,13 +321,15 @@ static void *player_thread(void *arg)
                 /* silence until the chunk is due, 20 ms at a time as it plays, the error read again before each: left
                  * to run dry while it waited (it used to, down to the last 200 ms), the Shows' AudioTrack emptied and
                  * took its buffer's worth at once again from the next writes, after the chunk was timed (prime_output) */
+                int werr = 0;
                 for (long long q; atomic_load(&stream_on); ) {
                     q = music_queued_us(); err = due - (raw_us() + music_ahead_us() + out_latency_us());
                     long long f = err * RATE / 1000000;
                     if (f <= 0) break;
                     if (q > MIXER_TARGET_US) { usleep(5000); continue; }
-                    music_write(silence, (size_t)(f > RATE / 50 ? RATE / 50 : f) * FRAME);
+                    if (music_write(silence, (size_t)(f > RATE / 50 ? RATE / 50 : f) * FRAME) < 0) { werr = 1; break; }
                 }
+                if (werr) { music_close(); open = 0; atomic_store(&snap_next, 1); free(c); usleep(200000); continue; }
             } else {
                 size_t drop = (size_t)(-err * RATE / 1000000) * FRAME;
                 if (drop >= len) { free(c); atomic_store(&snap_next, 1); continue; }             /* whole chunk is late */
@@ -337,7 +348,11 @@ static void *player_thread(void *arg)
         if (atomic_load(&player_muted)) memset(out, 0, n * FRAME);
         else music_duck(out, n, RATE, &duck_g, duck_active() ? settings_duck_gain() : 1);          /* under the voice assistant, ours or another Echo's (duck.c) */
         musiclight_feed(out, n, CHANNELS, RATE, music_ahead_us());   /* the ring's music effects (ringlive.c), as heard */
-        music_write(out, n * FRAME); wrote_at = raw_us();
+        if (music_write(out, n * FRAME) < 0) {
+            fprintf(stderr, "sendspin: output write failed, reopening player\n");
+            music_close(); open = 0; atomic_store(&snap_next, 1); free(c); usleep(200000); continue;
+        }
+        wrote_at = raw_us();
         rate_sum += step - 1; rate_n++;
         if (raw_us() - stat_t > 10000000) {
             double e; tf_synced(&e); stat_t = raw_us();
@@ -369,58 +384,60 @@ static void save_delay(void)
 /* ---------------------------------------------------------------- decoders (receive thread of the admitted connection) */
 
 enum { CODEC_PCM, CODEC_FLAC, CODEC_OPUS };
-static int codec; static OpusDecoder *opus; static drflac *flac;
-static struct { const uint8_t *p; size_t len, pos; } flac_in;       /* what dr_flac may read right now: the header, then one chunk */
+struct flac_buf { const uint8_t *p; size_t len, pos; };       /* what dr_flac may read right now: the header, then one chunk */
+struct dec_state { int codec; OpusDecoder *opus; drflac *flac; struct flac_buf flac_in; int16_t *pcm; };
 
 static size_t flac_read(void *u, void *out, size_t n)
 {
-    (void)u;
-    if (n > flac_in.len - flac_in.pos) n = flac_in.len - flac_in.pos;
-    memcpy(out, flac_in.p + flac_in.pos, n); flac_in.pos += n;
+    struct flac_buf *f = u;
+    if (n > f->len - f->pos) n = f->len - f->pos;
+    memcpy(out, f->p + f->pos, n); f->pos += n;
     return n;
 }
 static drflac_bool32 flac_seek(void *u, int off, drflac_seek_origin o)
 {
-    (void)u;
-    if (o != DRFLAC_SEEK_CUR || off < 0 || (size_t)off > flac_in.len - flac_in.pos) return DRFLAC_FALSE;
-    flac_in.pos += off; return DRFLAC_TRUE;
+    struct flac_buf *f = u;
+    if (o != DRFLAC_SEEK_CUR || off < 0 || (size_t)off > f->len - f->pos) return DRFLAC_FALSE;
+    f->pos += off; return DRFLAC_TRUE;
 }
-static drflac_bool32 flac_tell(void *u, drflac_int64 *c) { (void)u; *c = (drflac_int64)flac_in.pos; return DRFLAC_TRUE; }
+static drflac_bool32 flac_tell(void *u, drflac_int64 *c) { struct flac_buf *f = u; *c = (drflac_int64)f->pos; return DRFLAC_TRUE; }
 
-static void decoders_close(void)
+static void decoders_close(struct dec_state *d)
 {
-    if (opus) { opus_decoder_destroy(opus); opus = NULL; }
-    if (flac) { drflac_close(flac); flac = NULL; }
+    if (d->opus) { opus_decoder_destroy(d->opus); d->opus = NULL; }
+    if (d->flac) { drflac_close(d->flac); d->flac = NULL; }
 }
 
-static int decoder_open(const char *name, const uint8_t *header, size_t hlen)
+static int decoder_open(struct dec_state *d, const char *name, const uint8_t *header, size_t hlen)
 {
     int err = 0;
-    decoders_close();
-    if (!strcmp(name, "pcm")) { codec = CODEC_PCM; return 0; }
-    if (!strcmp(name, "opus")) { codec = CODEC_OPUS; opus = opus_decoder_create(RATE, CHANNELS, &err); return opus ? 0 : -1; }
+    decoders_close(d);
+    if (!strcmp(name, "pcm")) { d->codec = CODEC_PCM; return 0; }
+    if (!d->pcm && !(d->pcm = malloc((size_t)(RATE / 5) * CHANNELS * sizeof *d->pcm))) return -1;
+    if (!strcmp(name, "opus")) { d->codec = CODEC_OPUS; d->opus = opus_decoder_create(RATE, CHANNELS, &err); return d->opus ? 0 : -1; }
     if (!strcmp(name, "flac")) {                        /* header = "fLaC" + STREAMINFO block */
-        codec = CODEC_FLAC; flac_in.p = header; flac_in.len = hlen; flac_in.pos = 0;
-        flac = drflac_open(flac_read, flac_seek, flac_tell, NULL, NULL);
-        return flac && flac->channels == CHANNELS && flac->sampleRate == RATE ? 0 : -1;
+        d->codec = CODEC_FLAC; d->flac_in.p = header; d->flac_in.len = hlen; d->flac_in.pos = 0;
+        d->flac = drflac_open(flac_read, flac_seek, flac_tell, &d->flac_in, NULL);
+        if (!d->flac || d->flac->channels != CHANNELS || d->flac->sampleRate != RATE) { decoders_close(d); return -1; }
+        return 0;
     }
     return -1;
 }
 
 /* One chunk in, PCM out (whole FLAC frames / one Opus packet per chunk).  Returns bytes, 0 if nothing came out. */
-static size_t decode_chunk(const uint8_t *in, size_t len, const uint8_t **out)
+static size_t decode_chunk(struct dec_state *d, const uint8_t *in, size_t len, const uint8_t **out)
 {
-    static int16_t pcm[RATE / 5 * CHANNELS];            /* up to 200 ms */
-    if (codec == CODEC_PCM) { *out = in; return len; }
-    *out = (const uint8_t *)pcm;
-    if (codec == CODEC_OPUS) {
-        int n = opus ? opus_decode(opus, in, (int32_t)len, pcm, 5760, 0) : -1;
+    if (d->codec == CODEC_PCM) { *out = in; return len; }
+    if (!d->pcm) return 0;
+    *out = (const uint8_t *)d->pcm;
+    if (d->codec == CODEC_OPUS) {
+        int n = d->opus ? opus_decode(d->opus, in, (int32_t)len, d->pcm, 5760, 0) : -1;
         return n > 0 ? (size_t)n * FRAME : 0;
     }
-    if (!flac) return 0;
-    size_t frames = 0, cap = sizeof pcm / sizeof pcm[0] / CHANNELS;
-    flac_in.p = in; flac_in.len = len; flac_in.pos = 0;
-    for (drflac_uint64 n; frames < cap && (n = drflac_read_pcm_frames_s16(flac, cap - frames, pcm + frames * CHANNELS)) > 0; ) frames += n;
+    if (!d->flac) return 0;
+    size_t frames = 0, cap = RATE / 5;
+    d->flac_in.p = in; d->flac_in.len = len; d->flac_in.pos = 0;
+    for (drflac_uint64 n; frames < cap && (n = drflac_read_pcm_frames_s16(d->flac, cap - frames, d->pcm + frames * CHANNELS)) > 0; ) frames += n;
     return frames * FRAME;
 }
 
@@ -608,7 +625,9 @@ struct session {
     struct ws ws; struct noise_cs tx, rx; pthread_mutex_t send_lock;
     uint8_t server_pub[32], hs_hash[32], new_psk[32]; char server_id[48]; int psk_cat;
     int spec;                          /* the server speaks spec 1.0 (aiosendspin 10.x), else 9.1.1's dialect */
-    int activated, admitted, rank, player_active, controller_active, state_sent, available_sent, pairing, closing; long long activated_at;
+    int activated, rank, player_active, controller_active, state_sent, available_sent, pairing; long long activated_at;
+    atomic_int admitted, closing;
+    struct dec_state dec;
     _Atomic long long rx_at;           /* raw_us() of the last message read (arbitrate's question: is it alive?) */
     atomic_int probe;                  /* arbitrate asks: send client/time now, not after the nap */
     int pairing_index;                 /* pairing server/activates since the last Noise handshake (1.0: in client/pair-init) */
@@ -749,6 +768,7 @@ static int vsend_json(struct session *s, int forced, const struct noise_cs *reke
     static __thread char msg[2048]; uint8_t out[2048 + NOISE_TAG]; int rc;
     msg[0] = 0;                                         /* type byte 0 = JSON */
     int n = vsnprintf(msg + 1, sizeof msg - 1, fmt, ap);
+    if (n < 0 || (size_t)n >= sizeof msg - 1) return -1;
     pthread_mutex_lock(&s->send_lock);                  /* nonce order must equal wire order */
     if (s->quiet && !forced) { pthread_mutex_unlock(&s->send_lock); return 1; }
     size_t cl = noise_encrypt(&s->tx, msg, n + 1, out);
@@ -1257,7 +1277,7 @@ static void on_json(struct session *s, char *j, long long t_recv)
         static char hdr64[1024]; static uint8_t hdr[768]; long hl = 0;
         js_str(sec, "codec", str, sizeof str); js_i64(sec, "sample_rate", &a); js_i64(sec, "channels", &b); js_i64(sec, "bit_depth", &c);
         if (js_str(sec, "codec_header", hdr64, sizeof hdr64)) hl = b64_decode(hdr64, strlen(hdr64), hdr, sizeof hdr);
-        if (a != RATE || b != CHANNELS || (strcmp(str, "opus") && c != 16) || decoder_open(str, hdr, hl < 0 ? 0 : (size_t)hl)) {
+        if (a != RATE || b != CHANNELS || (strcmp(str, "opus") && c != 16) || decoder_open(&s->dec, str, hdr, hl < 0 ? 0 : (size_t)hl)) {
             fprintf(stderr, "sendspin: cannot play %s %lld Hz x%lld %lld bit, ignoring the stream\n", str, a, b, c); return;
         }
         LOGT(LOG_MUSIC, "sendspin: stream start (%s)\n", str);
@@ -1345,7 +1365,7 @@ static int on_message(struct session *s, uint8_t *m, size_t len, long long t_rec
         if (len < hl) return !s->spec;          /* 1.0: shorter than its header is an error */
         if (len == hl || !s->admitted || !s->player_active) return 1;
         long long ts = 0; for (int i = 0; i < 8; i++) ts = ts << 8 | m[1 + i];
-        const uint8_t *pcm; size_t n = atomic_load(&stream_on) ? decode_chunk(m + hl, len - hl, &pcm) : 0;
+        const uint8_t *pcm; size_t n = atomic_load(&stream_on) ? decode_chunk(&s->dec, m + hl, len - hl, &pcm) : 0;
         if (n) q_push(ts, pcm, n);
     } else if (m[0] == 8 && s->admitted) {      /* album art, channel 0 */
         if (s->spec) on_artwork(s, m, len);
@@ -1391,7 +1411,7 @@ static void *serve(void *arg)
     if (handshake(s)) { fprintf(stderr, "sendspin: handshake failed\n"); ws_close(&s->ws); free(s); free(plain); return NULL; }
     LOGT(LOG_MUSIC, "sendspin: encrypted session up (%s, %s)\n", s->psk_cat == PSK_LONGTERM ? "paired" : s->psk_cat == PSK_PAIRING ? "pairing key" : "sentinel key",
             s->spec ? "spec 1.0" : "aiosendspin 9 dialect");
-    pthread_create(&tt, NULL, time_thread, s);
+    int tt_ok = !pthread_create(&tt, NULL, time_thread, s);
     pthread_mutex_lock(&adm_lock);
     for (int i = 0; i < 16; i++) if (!live[i]) { live[i] = s; break; }
     pthread_mutex_unlock(&adm_lock);
@@ -1408,13 +1428,14 @@ static void *serve(void *arg)
         }
     }
     s->closing = 1;
-    pthread_join(tt, NULL);
+    if (tt_ok) pthread_join(tt, NULL);
     pthread_mutex_lock(&adm_lock);
     int was = admitted == s;
     if (was) { admitted = NULL; stream_set(0); q_flush(); }
     for (int i = 0; i < 16; i++) if (live[i] == s) live[i] = NULL;
     pthread_mutex_unlock(&adm_lock);
     if (was) screen_music_gone();
+    decoders_close(&s->dec); free(s->dec.pcm);
     ws_close(&s->ws); pthread_mutex_destroy(&s->send_lock); pthread_mutex_destroy(&s->art_lock); pthread_mutex_destroy(&s->meta_lock);
     LOGT(LOG_MUSIC, "sendspin: session closed\n");
     free(plain); free(s->frag); free(s->art_in); free(s->due); free(s->meta_due); free(s);

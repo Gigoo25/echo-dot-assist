@@ -95,7 +95,12 @@ static float against(struct range *r, float db, float min)
     float v = (db - (r->peak - span)) / span;
     return v < 0 ? 0 : v > 1 ? 1 : v;
 }
-static float meter(float was, float now) { const float fall = 1 - expf(-(float)BLOCK_MS / 120); return now >= was ? now : was + (now - was) * fall; }
+static float meter(float was, float now)
+{
+    static float fall;
+    if (!fall) fall = 1 - expf(-(float)BLOCK_MS / 120);
+    return now >= was ? now : was + (now - was) * fall;
+}
 static void hit(struct music_hits *h, long long at, float s)
 {
     memmove(h->at + 1, h->at, sizeof h->at[0] * (MUSIC_HITS - 1)); memmove(h->strength + 1, h->strength, sizeof h->strength[0] * (MUSIC_HITS - 1));
@@ -149,8 +154,8 @@ static void tempo(void)
 /* lock held: one block done, its end heard at `heard` */
 static void block(long long heard)
 {
-    float db[MUSIC_BANDS], d[MUSIC_BANDS];
-    for (int b = 0; b < MUSIC_BANDS; b++) { db[b] = 10 * log10f((float)(acc[b] / acc_n) + 1e-12f); acc[b] = 0; }
+    float db[MUSIC_BANDS], lin[MUSIC_BANDS], d[MUSIC_BANDS];
+    for (int b = 0; b < MUSIC_BANDS; b++) { lin[b] = (float)(acc[b] / acc_n) + 1e-12f; db[b] = 10 * log10f(lin[b]); acc[b] = 0; }
     float dl = 10 * log10f((float)(acc_l / acc_n) + 1e-12f), dr = 10 * log10f((float)(acc_r / acc_n) + 1e-12f);
     float dall = 10 * log10f((float)((acc_l + acc_r) / 2 / acc_n) + 1e-12f);
     acc_l = acc_r = 0; acc_n = 0;
@@ -161,7 +166,7 @@ static void block(long long heard)
     for (int b = 0; b < MUSIC_BANDS; b++) {
         float v = silent ? 0 : against(&rb[b], db[b], 18);
         shown[b] = meter(shown[b], v); sum_v += shown[b]; cen += b * shown[b];
-        float cb = log10f(1 + 10 * powf(10, db[b] / 20));            /* log-compressed amplitude */
+        float cb = log10f(1 + 10 * sqrtf(lin[b]));                   /* log-compressed amplitude */
         d[b] = blk ? fmaxf(0, cb - c_prev[b]) : 0;
         c_prev[b] = cb;
     }
@@ -183,8 +188,8 @@ static void block(long long heard)
     float fk = d[0] + d[1] + 0.6f * d[2] - 0.3f * (d[3] + d[4] + d[5] + d[6] + d[7]);
     float fs = d[5] + d[6] + d[7] + d[8] - 0.5f * (d[10] + d[11]), fh = d[10] + d[11], all = 0;
     for (int b = 0; b < MUSIC_BANDS; b++) all += d[b];
-    float low = 10 * log10f(powf(10, db[0] / 10) + powf(10, db[1] / 10) + powf(10, db[2] / 10));
-    float mid = 10 * log10f(powf(10, db[6] / 10) + powf(10, db[7] / 10) + powf(10, db[8] / 10));
+    float low = 10 * log10f(lin[0] + lin[1] + lin[2]);
+    float mid = 10 * log10f(lin[6] + lin[7] + lin[8]);
     low_pk = low > low_pk ? low : low_pk - 0.015f; mid_pk = mid > mid_pk ? mid : mid_pk - 0.015f;
     float sk = silent ? 0 : detect(&dk, fk, low > low_pk - 3), ss = silent ? 0 : detect(&ds, fs, mid > mid_pk - 3), sh = silent ? 0 : detect(&dh, fh, 1);
     if (sk > 0) hit(&dk.hits, prev_heard, sk);

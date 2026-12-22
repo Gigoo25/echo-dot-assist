@@ -14,6 +14,9 @@
  *    (which records 1999 and 2999 itself) must be disabled first;
  *  - the preset: VOICE_RECOGNITION is the closest OpenSL ES has to stock's HOTWORD source, both pick the ASR pipeline
  *    (getAspPipelineType in the HAL); HOTWORD itself is not reachable from OpenSL ES. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "resample.h"
 #include "audio.h"
 #include "core.h"
@@ -28,6 +31,7 @@
 #include <SLES/OpenSLES_Android.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdint.h>
 #include <pthread.h>
@@ -725,7 +729,7 @@ static int readable(const void *p)              /* a write from it to a pipe: EF
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     char b[sizeof(void *)];
     pthread_mutex_lock(&mu);
-    if (fd[0] < 0 && pipe(fd)) { fd[0] = -1; pthread_mutex_unlock(&mu); return 0; }
+    if (fd[0] < 0 && pipe2(fd, O_CLOEXEC)) { fd[0] = -1; pthread_mutex_unlock(&mu); return 0; }
     int ok = write(fd[1], p, sizeof b) == (ssize_t)sizeof b;
     if (ok && read(fd[0], b, sizeof b) != (ssize_t)sizeof b) ok = 0;
     pthread_mutex_unlock(&mu);
@@ -877,6 +881,7 @@ static int s_open(struct pstream *s, unsigned rate, unsigned channels, SLint32 s
     }
     s->bps = rate * channels * 2;
     s->slot = s->bps / 50 & ~3u;
+    if (!s->slot) { (*s->obj)->Destroy(s->obj); s->obj = NULL; return -1; }
     s->buf = malloc((size_t)s->slot * PLAY_NBUF);
     if (!s->buf) { (*s->obj)->Destroy(s->obj); s->obj = NULL; return -1; }
     s->busy = s->next = s->head = 0; s->written = s->consumed = 0; s->last_cb = now_ms(); s->g = gain_of(s->gain);

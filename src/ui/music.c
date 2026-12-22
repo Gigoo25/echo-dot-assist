@@ -854,8 +854,8 @@ int music_act(struct scene *s, int a, int arg, int ev)
     }
     if (ev == EV_LONG) {
         struct mlist *l = shown_list(s);
-        if (a == A_M_ITEM && l && arg < l->n && l->it[arg].uri[0] && same(s, &l->it[arg])) { m->sheet = 1; m->sheet_it = l->it[arg]; return 1; }
-        if (a == A_M_QITEM && arg < m->queue.n && same(s, &m->queue.it[arg])) { m->sheet = 2; m->sheet_it = m->queue.it[arg]; return 1; }
+        if (a == A_M_ITEM && l && arg >= 0 && arg < l->n && l->it[arg].uri[0] && same(s, &l->it[arg])) { m->sheet = 1; m->sheet_it = l->it[arg]; return 1; }
+        if (a == A_M_QITEM && arg >= 0 && arg < m->queue.n && same(s, &m->queue.it[arg])) { m->sheet = 2; m->sheet_it = m->queue.it[arg]; return 1; }
         struct mplayer *p = a == A_M_SPK ? player_key(s, arg) : NULL;
         if (p && !strchr(p->flags, 's')) {
             m->sheet = 4; memset(&m->sheet_it, 0, sizeof m->sheet_it);
@@ -886,7 +886,7 @@ int music_act(struct scene *s, int a, int arg, int ev)
     case A_M_BACK: if (m->depth > 1) list_free(s, m->stack[--m->depth]); else lib_top(s); break;
     case A_M_ITEM: {
         struct mlist *l = shown_list(s);
-        if (!l || arg >= l->n || !same(s, &l->it[arg])) break;
+        if (!l || arg < 0 || arg >= l->n || !same(s, &l->it[arg])) break;
         struct mitem *it = &l->it[arg];
         if (opens(it->kind)) item_open(s, it);
         else if (it->uri[0]) play(s, "play", it->uri, it->title);
@@ -899,7 +899,7 @@ int music_act(struct scene *s, int a, int arg, int ev)
         play(s, a == A_M_DADD ? "add" : a == A_M_DRADIO ? "radio" : "play", l->arg, l->title);
         if (a == A_M_DPLAY || a == A_M_DSHUF) say(s, a == A_M_DSHUF ? "Shuffled" : "Playing");
     } break;
-    case A_M_QITEM: if (arg < m->queue.n && same(s, &m->queue.it[arg])) send(s, "mq index %s", m->queue.it[arg].uri); break;   /* by its id: the
+    case A_M_QITEM: if (arg >= 0 && arg < m->queue.n && same(s, &m->queue.it[arg])) send(s, "mq index %s", m->queue.it[arg].uri); break;   /* by its id: the
                                                                    queue may have moved (and the row under the finger with it) */
     case A_M_QCLEAR: m->sheet = 3; break;
     case A_M_FIELD: m->kb = 1; break;
@@ -1006,8 +1006,11 @@ void music_msg(struct scene *s, const char *cmd, const char *a)
         if (!l) return;
         int at = l->fill >= 0 ? l->fill : l->n;
         if (at > l->n) return;                                  /* rows come in order (an offset never asked for: no row) */
+        if (at >= 16384) return;
         if (at >= l->cap) {
-            int cap = l->cap ? l->cap * 2 : 64; struct mitem *it = realloc(l->it, (size_t)cap * sizeof *it);
+            int cap = l->cap ? l->cap * 2 : 64;
+            if (cap > 16384) cap = 16384;
+            struct mitem *it = realloc(l->it, (size_t)cap * sizeof *it);
             if (!it) return;
             l->it = it; l->cap = cap;
         }

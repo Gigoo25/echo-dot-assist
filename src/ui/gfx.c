@@ -190,6 +190,8 @@ void gfx_image_scaled(struct gfx *g, int x, int y, int dw, int dh, const uint32_
         return;
     }
     float sx = (float)w / dw, sy = (float)h / dh;
+    int32_t sx_fp = (int32_t)lroundf(sx * 65536.0f);
+    int32_t fx_start = (int32_t)lroundf(((r.x0 - x + 0.5f) * sx - 0.5f) * 65536.0f);
     float hw = dw / 2.0f, hh = dh / 2.0f, ix = hw - rad, iy = hh - rad;
     for (int yy = r.y0; yy < r.y1; yy++) {
         float fy = (yy - y + 0.5f) * sy - 0.5f; int y0 = (int)floorf(fy); float ty = fy - y0;
@@ -198,14 +200,18 @@ void gfx_image_scaled(struct gfx *g, int x, int y, int dw, int dh, const uint32_
         const uint32_t *ra = src + (size_t)ya * stride, *rb_ = src + (size_t)yb * stride;
         uint32_t *row = g->px + (size_t)yy * g->stride;
         float qy = fabsf(yy - y + 0.5f - hh) - iy;
-        for (int xx = r.x0; xx < r.x1; xx++) {
-            float fx = (xx - x + 0.5f) * sx - 0.5f; int x0 = (int)floorf(fx); float tx = fx - x0;
+        int corner_row = rad > 0 && qy > 0;
+        int c0 = r.x0, c1 = r.x1;
+        if (corner_row) { c0 = clampi(x + (int)ceilf(rad), r.x0, r.x1); c1 = clampi(x + dw - (int)ceilf(rad), c0, r.x1); }
+        int32_t fx_fp = fx_start;
+        for (int xx = r.x0; xx < r.x1; xx++, fx_fp += sx_fp) {
+            int x0 = fx_fp >> 16;
+            unsigned wx = (unsigned)((fx_fp >> 8) & 255);
             int xa = clampi(x0, 0, w - 1), xb = clampi(x0 + 1, 0, w - 1);
-            unsigned wx = (unsigned)(tx * 256);
             uint32_t top = blend(ra[xa], ra[xb], wx), bot = blend(rb_[xa], rb_[xb], wx), s = blend(top, bot, wy);
-            if (rad > 0) {
+            if (corner_row && (xx < c0 || xx >= c1)) {
                 float qx = fabsf(xx - x + 0.5f - hw) - ix;
-                if (qx > 0 && qy > 0) {
+                if (qx > 0) {
                     float k = 0.5f - (sqrtf(qx * qx + qy * qy) - rad);
                     if (k <= 0) continue;
                     if (k < 1) { row[xx] = blend(row[xx], s, (unsigned)(k * 256)); continue; }
@@ -297,10 +303,15 @@ void gfx_arc(struct gfx *g, float cx, float cy, float r, float t, float a0, floa
     struct rect b = rect_and((struct rect){ (int)floorf(cx - r - ht) - 1, (int)floorf(cy - r - ht) - 1,
                                             (int)ceilf(cx + r + ht) + 1, (int)ceilf(cy + r + ht) + 1 }, g->clip);
     uint32_t c = gfx_px(rgb); unsigned A = (unsigned)clampi(alpha, 0, 255); A += A >> 7;
+    float rmax = r + ht + 1.0f, rmax2 = rmax * rmax;
+    float rmin = r - ht - 1.0f, rmin2 = rmin > 0 ? rmin * rmin : -1.0f;
     for (int y = b.y0; y < b.y1; y++) {
         uint32_t *row = g->px + (size_t)y * g->stride;
+        float py = y + 0.5f - cy, py2 = py * py;
         for (int x = b.x0; x < b.x1; x++) {
-            float px = x + 0.5f - cx, py = y + 0.5f - cy, l = sqrtf(px * px + py * py), d;
+            float px = x + 0.5f - cx, r2 = px * px + py2;
+            if (r2 > rmax2 || r2 < rmin2) continue;
+            float l = sqrtf(r2), d;
             /* inside the arc's angle: the cosine to its middle at least that of its half */
             if (whole || (l > 0 && (px * mx + py * my) / l >= ch)) d = fabsf(l - r) - ht;
             else {                                               /* outside: the nearer round end */

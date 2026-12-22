@@ -1514,7 +1514,12 @@ static int play_wav(struct media_job *job, int fd, const unsigned char *head, si
             if (read_full(fd, fmt, 16) != 16) return -1;
             ch = fmt[2] | fmt[3] << 8; memcpy(&rate, fmt + 4, 4); bits = fmt[14] | fmt[15] << 8; len -= 16;
         }
-        for (len += len & 1; len; ) { ssize_t r = read(fd, buf, len < sizeof buf ? len : sizeof buf); if (r <= 0) return -1; len -= r; }
+        for (len += len & 1; len; ) {
+            ssize_t r;
+            do r = read(fd, buf, len < sizeof buf ? len : sizeof buf); while (r < 0 && errno == EINTR);
+            if (r <= 0) return -1;
+            len -= (uint32_t)r;
+        }
     }
     if (bits != 16 || !rate || !ch) { fprintf(stderr, "media: unsupported WAV (%u Hz, %u ch, %u bit)\n", rate, ch, bits); return -1; }
     LOGT(LOG_REQUESTS, "media: WAV %u Hz x%u\n", rate, ch);
@@ -1621,7 +1626,14 @@ static int media_start(const char *url0, const char *url1, int announce, int sta
     /* private, as every media address: a reply's (tts_proxy/<token>) fetches what was answered, a media source's
      * carries its signature (authSig) */
     LOGT_PRIVATE(LOG_REQUESTS, "media: %-s%s", announce ? "announce " : "", url1);
-    pthread_create(&t, NULL, media_thread, job); pthread_detach(t);
+    if (pthread_create(&t, NULL, media_thread, job)) {
+        media_cur = NULL; announcing = 0; media_playing = 0; send_mp_state();
+        atomic_store(&media_busy, 0);
+        if (announce) { PB(b, 8); pb_uint(&b, 1, 0); send_va(VA_ANNOUNCE_FINISHED, &b); }
+        free(job);
+        return -1;
+    }
+    pthread_detach(t);
     return 0;
 }
 
