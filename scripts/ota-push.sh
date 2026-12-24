@@ -33,6 +33,11 @@ PORT=${OTA_PORT:-28929}
 
 . scripts/lib/build.sh; build_binaries    # built here or this commit's release build (PREBUILT)
 VERSION=$(build_version)                    # what hassmic will report: the commit's time and id, or the release's
+# an update without the model's kernel module takes Wi-Fi motion off the Echo
+for k in $(sed -n 's/^KMOD\(_RADIO\)\{0,1\} *:= *//p' "$DDIR/device.mk"); do
+    [ -f "$OUT/$k.ko" ] || [ "$ALLOW_NO_KMOD" = 1 ] || {
+        echo "ota-push: $OUT/$k.ko missing: make kernel-tools DEVICE=$DEVICE, then again (ALLOW_NO_KMOD=1 pushes without it)"; exit 1; }
+done
 scripts/bundle.sh secrets/update.key "$VERSION"
 echo "pushing $DEVICE build to $HOST ..."
 python3 scripts/otatool.py push "$HOST" $PORT $OUT/hassmic.bundle $OUT/hassmic.bundle.sig

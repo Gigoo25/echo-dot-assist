@@ -4,6 +4,8 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-24 — Music timing ignores an impossible timestamp
 
+- **The log says when music is "playing" without sound**, and after a resync what the player had been waiting for.
+- **A push without the model's kernel module stops** instead of taking Wi-Fi motion off the Echo.
 - **A restarted audio position no longer reads as minutes of queued music.** On an Echo Show 5, Android's playback
   position started again from zero mid-stream, and hassmic took it for up to 26 minutes of music still waiting. A
   reading over 10 seconds is now not used, on every model, and the log says so.

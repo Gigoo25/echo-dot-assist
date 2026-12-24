@@ -30,6 +30,7 @@
 #include "logread.h"
 #include "musiclight.h"
 #include <ctype.h>
+#include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -176,6 +177,8 @@ static pthread_mutex_t q_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t q_cond = PTHREAD_COND_INITIALIZER;
 static struct chunk *q_head, *q_tail; static size_t q_bytes;
 static atomic_int stream_on, player_muted, snap_next;
+/* for the log, since music was last written: audio messages from the server, chunks not played */
+static atomic_uint in_msgs, in_unsynced, in_late;
 static int music_src = -1;              /* our number in the core's table of music sources (sendspin_start) */
 static void stream_set(int on) { atomic_store(&stream_on, on); core_music(music_src, on); }
 static atomic_int static_delay_ms;
@@ -260,6 +263,46 @@ static int prime_output(void)
     return 0;
 }
 
+/* "Playing" without sound: a stream open and no music written for QUIET_US, said once whatever the log detail, with
+ * what became of the server's audio (none came, the clock not synced, all of it late, or due far ahead) */
+#define QUIET_US 10000000LL
+struct quiet { long long since; int said; };
+static void quiet_check(struct quiet *q)
+{
+    if (!atomic_load(&stream_on)) { q->since = 0; q->said = 0; return; }
+    long long now = raw_us();
+    if (!q->since) { q->since = now; atomic_store(&in_msgs, 0); atomic_store(&in_unsynced, 0); atomic_store(&in_late, 0); return; }
+    if (q->said || now - q->since < QUIET_US) return;
+    q->said = 1;
+    fprintf(stderr, "sendspin: stream open, no music written for %lld s: %u audio messages, %u chunks before clock sync, %u late, %zu KB queued\n",
+            (now - q->since) / 1000000, atomic_load(&in_msgs), atomic_load(&in_unsynced), atomic_load(&in_late), q_bytes / 1024);
+}
+static void quiet_written(struct quiet *q)
+{
+    if (q->said) fprintf(stderr, "sendspin: music written again after %lld s\n", (raw_us() - q->since) / 1000000);
+    q->since = raw_us(); q->said = 0;
+    atomic_store(&in_msgs, 0); atomic_store(&in_unsynced, 0); atomic_store(&in_late, 0);
+}
+
+/* what the player thread has waited for a CPU so far (the kernel's run delay); -1: the kernel does not count it */
+static long long run_delay_us(void)
+{
+    static int fd = -2;                                      /* the one player thread's */
+    if (fd == -2) fd = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
+    char b[96]; ssize_t n = fd < 0 ? -1 : pread(fd, b, sizeof b - 1, 0);
+    long long ran, waited;
+    if (n <= 0) return -1;
+    b[n] = 0;
+    return sscanf(b, "%lld %lld", &ran, &waited) == 2 ? waited / 1000 : -1;
+}
+
+static double load_now(void)
+{
+    double l = -1; FILE *f = fopen("/proc/loadavg", "re");
+    if (f) { if (fscanf(f, "%lf", &l) != 1) l = -1; fclose(f); }
+    return l;
+}
+
 /* Each chunk is due at its timestamp.  A snap (the start, an underrun, a new delay, an error past SNAP_US) pads with
  * silence or drops the chunk's late part; in between the music plays at a rate of its own, which the sync error steers
  * (resample.h): an output clock that is off, as the Echo Show 5's, is followed without a frame skipped or repeated. */
@@ -269,20 +312,27 @@ static void *player_thread(void *arg)
     float duck_g = 1; double step = 1, rate_sum = 0, drift_of[2], drift_kept[2]; long rate_n = 0;   /* rate_sum: the log's mean */
     struct resampler rs; struct rate_servo servo = { 0 };    /* the drift kept across streams: the same output clock */
     int16_t *out = NULL; size_t out_cap = 0; long long wrote_at = 0;
+    struct quiet quiet = { 0, 0 };
+    long long starved = 0, delay_at = -1;                     /* since the last write: waiting for audio, for a CPU */
     (void)arg;
     rs_reset(&rs);
     drift_load(drift_of); memcpy(drift_kept, drift_of, sizeof drift_kept);
     for (;;) {
+        quiet_check(&quiet);
+        long long wait_from = raw_us();
         pthread_mutex_lock(&q_lock);
         while (!q_head && atomic_load(&stream_on)) {
+            quiet_check(&quiet);
             struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 50000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
             if (pthread_cond_timedwait(&q_cond, &q_lock, &ts) && open && music_queued_us() == 0) atomic_store(&snap_next, 1);   /* underrun */
         }
         struct chunk *c = q_head;
         if (c) { q_head = c->next; if (!q_head) q_tail = NULL; q_bytes -= c->len; }
         pthread_mutex_unlock(&q_lock);
+        starved += raw_us() - wait_from;
 
         if (!atomic_load(&stream_on)) {
+            wrote_at = 0; starved = 0;
             if (c) free(c);
             if (open) {
                 music_close(); open = 0; LOGT(LOG_MUSIC, "sendspin: output closed\n");
@@ -292,7 +342,7 @@ static void *player_thread(void *arg)
             continue;
         }
         if (!c) continue;
-        if (!tf_synced(NULL)) { free(c); continue; }
+        if (!tf_synced(NULL)) { atomic_fetch_add(&in_unsynced, 1); free(c); continue; }
         if (!open) {
             if (music_open(RATE, CHANNELS)) { free(c); usleep(200000); continue; }
             open = 1; atomic_store(&snap_next, 1);
@@ -317,7 +367,10 @@ static void *player_thread(void *arg)
              * scheduled for longer than the queue) against a clock that moved (tf_update says so) */
             /* queued: what the timing counts (music_ahead_us); slots: what paces the writer (music_queued_us), the
              * same on the mixer.  Far apart on Android, the timestamp ran away (issue #408) */
-            if (!fresh) { resyncs++; fprintf(stderr, "sendspin: %+.1f ms off the schedule, resynced (queued %lld ms, slots %lld ms, %lld ms since the last write)\n", err / 1000.0, (at - raw_us() - out_latency_us()) / 1000, music_queued_us() / 1000, wrote_at ? (raw_us() - wrote_at) / 1000 : -1); }
+            long long delay = run_delay_us();
+            if (!fresh) { resyncs++; fprintf(stderr, "sendspin: %+.1f ms off the schedule, resynced (queued %lld ms, slots %lld ms, %lld ms since the last write)\n", err / 1000.0, (at - raw_us() - out_latency_us()) / 1000, music_queued_us() / 1000, wrote_at ? (raw_us() - wrote_at) / 1000 : -1);
+                fprintf(stderr, "sendspin: before that: %lld ms waiting for audio, %lld ms waiting for a CPU, load %.2f\n",
+                        starved / 1000, delay < 0 || delay_at < 0 ? -1 : (delay - delay_at) / 1000, load_now()); }
             err = due - at;                                                             /* from this chunk's first frame */
             if (err > 0) {
                 /* silence until the chunk is due, 20 ms at a time as it plays, the error read again before each: left
@@ -328,13 +381,14 @@ static void *player_thread(void *arg)
                     q = music_queued_us(); err = due - (raw_us() + music_ahead_us() + out_latency_us());
                     long long f = err * RATE / 1000000;
                     if (f <= 0) break;
+                    quiet_check(&quiet);                         /* due far ahead: silence all the while */
                     if (q > MIXER_TARGET_US) { usleep(5000); continue; }
                     if (music_write(silence, (size_t)(f > RATE / 50 ? RATE / 50 : f) * FRAME) < 0) { werr = 1; break; }
                 }
                 if (werr) { music_close(); open = 0; atomic_store(&snap_next, 1); free(c); usleep(200000); continue; }
             } else {
                 size_t drop = (size_t)(-err * RATE / 1000000) * FRAME;
-                if (drop >= len) { free(c); atomic_store(&snap_next, 1); continue; }             /* whole chunk is late */
+                if (drop >= len) { atomic_fetch_add(&in_late, 1); free(c); atomic_store(&snap_next, 1); continue; }             /* whole chunk is late */
                 pcm += drop; len -= drop;
             }
             rs_reset(&rs); step = rate_servo_snap(&servo);
@@ -355,6 +409,7 @@ static void *player_thread(void *arg)
             music_close(); open = 0; atomic_store(&snap_next, 1); free(c); usleep(200000); continue;
         }
         wrote_at = raw_us();
+        quiet_written(&quiet); starved = 0; delay_at = run_delay_us();
         rate_sum += step - 1; rate_n++;
         if (raw_us() - stat_t > 10000000) {
             double e; tf_synced(&e); stat_t = raw_us();
@@ -1366,6 +1421,7 @@ static int on_message(struct session *s, uint8_t *m, size_t len, long long t_rec
         size_t hl = s->spec ? 13 : 9;
         if (len < hl) return !s->spec;          /* 1.0: shorter than its header is an error */
         if (len == hl || !s->admitted || !s->player_active) return 1;
+        atomic_fetch_add(&in_msgs, 1);
         long long ts = 0; for (int i = 0; i < 8; i++) ts = ts << 8 | m[1 + i];
         const uint8_t *pcm; size_t n = atomic_load(&stream_on) ? decode_chunk(&s->dec, m + hl, len - hl, &pcm) : 0;
         if (n) q_push(ts, pcm, n);
