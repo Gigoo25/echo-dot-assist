@@ -236,6 +236,17 @@ int main(void)
     snprintf(w, sizeof w, "an output change in the window: the mean not learnt (ended %d, learnt %d)", r.rebase_ended, r.learnt);
     check(r.rebase_ended == 1 && !r.learnt, w);
 
+    /* AudioTrack's position restarted under the player: minutes "behind", refused on trusted models too */
+    {
+        struct tsguard g; int ev;
+        tsg_reset(&g, 1, 0, 0, 0);
+        tsg_reading(&g, 1000000, 199000, 1, 0, &ev);
+        int ok = tsg_reading(&g, 1020000, 569302000, 1, 20000, &ev);
+        check(!ok && (ev & TSG_IMPOSSIBLE) && g.ref == 199000 && g.sum == 199000, "watching, a restarted position: not used, not learnt");
+        tsg_reading(&g, 1040000, 569302000, 1, 40000, &ev);
+        check(!(ev & TSG_IMPOSSIBLE), "watching, a restarted position: said once");
+    }
+
     /* watch: the models whose timestamps are trusted, timed as before the guard whatever it says */
     r = run_o((struct scen){ 360, 260 * MS, 0, crown, NULL, frozen_fresh, NULL }, (struct opt){ .watch = 1 });
     snprintf(w, sizeof w, "watching, issue #408: said once (%d), timed and learnt as before (%d), %.0f ms off at the end",

@@ -2,6 +2,12 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-24 — Music timing ignores an impossible timestamp
+
+- **A restarted audio position no longer reads as minutes of queued music.** On an Echo Show 5, Android's playback
+  position started again from zero mid-stream, and hassmic took it for up to 26 minutes of music still waiting. A
+  reading over 10 seconds is now not used, on every model, and the log says so.
+
 ## 2026-12-21 — Music on the Echo Shows no longer cuts out over a bad timestamp
 
 - **Music from Music Assistant no longer cuts in and out every few seconds when Android's timing goes wrong** (issue

@@ -1030,7 +1030,12 @@ static long long t_queued_us(struct pstream *s)
         fprintf(stderr, "audio: music stream: its timestamp's mean taken back: the next stream's start as before it "
                 "(%.1f ms)\n", behind_us / 1000.0);
     }
+    if (ev & TSG_IMPOSSIBLE) {
+        fprintf(stderr, "audio: music stream: AudioTrack's timestamp %.1f ms behind the slots, impossible: not used\n", d / 1000.0);
+        ts_tell(s, now, "up to it");
+    }
     if (g->refused) return slots + g->ref;
+    if (d > TS_IMPOSSIBLE_US) return slots + (g->have ? g->ref : behind_us + waking_us);
     if (!g->have) {
         if (g->rebased) return slots + g->ref;      /* the output changed: as before it until a reading of the new one */
         long long deadline = s->opened + TS_FIRST_MS;   /* none believable yet: as before the first */

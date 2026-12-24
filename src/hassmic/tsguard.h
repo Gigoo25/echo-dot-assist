@@ -46,6 +46,7 @@
 #define TS_RING          24             /* > TS_SPAN_US / TS_EVERY_US */
 #define TS_GAP_US        300000LL       /* the normal mixer may take 96 ms at once */
 #define TS_SETTLE_US     1000000LL
+#define TS_IMPOSSIBLE_US 10000000LL    /* queued past any buffer: AudioTrack's position restarted; refused on watch too */
 #define TS_NEAR_US       100000LL       /* figures this close agree (the normal mixer's 96 ms pieces, the sawtooth) */
 
 enum {                                  /* tsg_reading's events, for the log and the guess */
@@ -55,12 +56,14 @@ enum {                                  /* tsg_reading's events, for the log and
     TSG_LEARNT = 8,                     /* the window's mean, clean: `mean` */
     TSG_NOT_LEARNT = 16,                /* the window ended by a refusal */
     TSG_UNLEARNT = 32,                  /* refused after the mean was learnt: the guess it set taken back */
+    TSG_IMPOSSIBLE = 64,                /* a reading past TS_IMPOSSIBLE_US, not used (once a stream) */
 };
 
 struct tsg_sample { long long t, d, c; };
 
 struct tsguard {
     int watch;                          /* 1: judged and said, never refused (the model's timestamps trusted) */
+    int said_impossible;
     int have_prior;                     /* the last clean stream's mean and wake (us): tsg_steady */
     long long prior, prior_wake;
     int have, refused, said, learning, learnt, refused_first, taken_seen, rebased;
@@ -122,6 +125,10 @@ static inline int tsg_reading(struct tsguard *g, long long now, long long d, int
 {
     *ev = 0;
     if (g->refused) return 0;
+    if (d > TS_IMPOSSIBLE_US) {
+        if (!g->said_impossible) { g->said_impossible = 1; *ev |= TSG_IMPOSSIBLE; }
+        return 0;
+    }
     if (!g->taken_seen || taken != g->last_taken) {
         if (g->taken_seen && now - g->taken_at > TS_GAP_US) { g->rn = 0; g->settle_until = now + TS_SETTLE_US; }
         g->last_taken = taken; g->taken_at = now; g->taken_seen = 1;
