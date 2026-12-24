@@ -308,11 +308,21 @@ static int num_form(const char *s, size_t n)
     size_t i = 0, d;
     if (i < n && s[i] == '-') i++;
     if (i < n && s[i] == '0') i++;
-    else { for (d = i; i < n && s[i] >= '0' && s[i] <= '9'; i++) ; if (i == d) return 0; }
-    if (i < n && s[i] == '.') { for (d = ++i; i < n && s[i] >= '0' && s[i] <= '9'; i++) ; if (i == d) return 0; }
+    else {
+        d = i;
+        while (i < n && s[i] >= '0' && s[i] <= '9') i++;
+        if (i == d) return 0;
+    }
+    if (i < n && s[i] == '.') {
+        d = ++i;
+        while (i < n && s[i] >= '0' && s[i] <= '9') i++;
+        if (i == d) return 0;
+    }
     if (i < n && (s[i] == 'e' || s[i] == 'E')) {
         i++; if (i < n && (s[i] == '+' || s[i] == '-')) i++;
-        for (d = i; i < n && s[i] >= '0' && s[i] <= '9'; i++) ; if (i == d) return 0;
+        d = i;
+        while (i < n && s[i] >= '0' && s[i] <= '9') i++;
+        if (i == d) return 0;
     }
     return i == n;
 }
@@ -3262,7 +3272,12 @@ static void config_tidy(const struct ps_manifest *m)
     if (!(f = ps_fopen(path))) return;
     while (fgets(line, sizeof line, f)) {
         const struct ps_setting *s = NULL; int keep = 0, twice = 0; size_t ll;
-        if (!strchr(line, '\n') && !feof(f)) { int c; while ((c = fgetc(f)) != EOF && c != '\n') ; dropped++; continue; }      /* longer than any value: none */
+        if (!strchr(line, '\n') && !feof(f)) {      /* longer than any value: skip the rest of the line */
+            int c;
+            while ((c = fgetc(f)) != EOF && c != '\n') {}
+            dropped++;
+            continue;
+        }
         if ((val = config_line(line, row, &type)) && strlen(val) < sizeof v) {
             memcpy(v, val, strlen(val) + 1);
             for (int i = 0; i < m->nsettings; i++) if (!strcmp(m->settings[i].name, row) && m->settings[i].type != PS_FILES) s = &m->settings[i];

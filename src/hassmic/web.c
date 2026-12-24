@@ -3252,7 +3252,11 @@ static const char *syn_ask(const uint8_t pub[32], unsigned long one, const char 
     else if (!press.k) r = "done";
     else if (login.state == 1 && login.kind == W_NOTE && !memcmp(login.pub, pub, 32)) {
         /* its own wait is armed: for the notes of that moment.  All asked about now among them: the same wait */
-        for (k = 0; k < press.k; k++) { int j; for (j = 0; j < syn_press.k && syn_press.n[j] != press.n[k]; j++) ; if (j == syn_press.k) break; }
+        for (k = 0; k < press.k; k++) {
+            int j = 0;
+            while (j < syn_press.k && syn_press.n[j] != press.n[k]) j++;
+            if (j == syn_press.k) break;
+        }
         r = k == press.k ? "waiting" : "busy"; *holds = "note";
     }
     /* (busy before "later": what the button holds now is the nearer reason, and wait_arm leaves its mark) */
