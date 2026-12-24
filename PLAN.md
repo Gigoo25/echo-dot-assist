@@ -3735,6 +3735,17 @@ Run in this order. Each step says what it proves.
       Never run on an Echo: that logcat reads as user system is a guess.  Open:
       the reporter on the beta (the fast track now); `log_music` lines from cronos and athena (cold, warm, after a
       pause, on a Bluetooth speaker) to put their figures in place of checkers'; a device run on crown.
+- [x] Sendspin playback (2026-12-24, after #408): cronos' timestamp went from 187.6 to 3187.7 ms behind
+      the slots. Guard it as crown's. Even on checkers and athena, reject readings beyond the first reading's 2 s
+      limit throughout a stream, before learning them. Use the slots plus the last good estimate instead.
+      A clear advances `q_gen`: cancel the decode, waits and padding from before it and close the old output.
+      The player sleeps on a monotonic condition until data, a clear, the silence deadline or the output taking a
+      slot (the mixer: by time). No progress above target for 2 s: reopen on the next chunk. This cannot interrupt
+      a blocked backend call. Sample the CPU wait once a second during playback and limit extra resync detail
+      to once a second. `unit-sendspin_player` (PC, simulated output): 0 idle wakes in 250 ms, 30 in 2 s stuck at
+      121 ms, then playing again. `unit-imgqueue`: keep the cover ahead of thumbnails within the same 32 jobs.
+      `/api/state` carries the snapshot; `sendspin_health` adds only the state to Home Assistant, on the light
+      thread's existing tick. No device run yet.
 - [~] Music Assistant's reconnect turned away after an idle drop (2026-12-18, GitHub issue #382; Echo Input, MA as HA
       app, Spotify Connect through it): after ~15 min idle MA logged `WebSocket closed, close_code=1006` and never
       dialled again; only an MA restart brought the player back; the ESPHome link stayed up throughout.  1006 on MA's

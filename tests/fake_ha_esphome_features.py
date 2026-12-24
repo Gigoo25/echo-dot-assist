@@ -9,7 +9,7 @@ polled every 0.2 s), the audio jack (HASSMIC_FAKE_JACK: a file standing in for t
 none, anything else unknown)."""
 import asyncio, os, random, tempfile
 from aioesphomeapi import NumberInfo, NumberState, EventInfo, BinarySensorInfo, BinarySensorState, SelectInfo, SelectState
-from aioesphomeapi import SensorInfo, SensorState, EntityCategory
+from aioesphomeapi import SensorInfo, SensorState, TextSensorInfo, TextSensorState, EntityCategory
 from aioesphomeapi import APIClient
 from aioesphomeapi.model import Event
 from esphome_common import check, until, sync, home_assistant, run
@@ -276,6 +276,18 @@ async def main(e):
     page.set(audio_jack="off")
     c, cby, st3 = await relist(c)
     check("audio_jack" not in cby and conf().get("audio_jack") == "off", "switched off: the entity gone, kept in the settings file")
+
+    ss = page.state()["sendspin"]
+    check("sendspin_health" not in cby and not pv("sendspin_health") and ss == dict(
+        health="idle", queued_ms=0, dropped=0, resyncs=0, error_us=None), "Sendspin: stats without an entity by default")
+    page.set(sendspin_health="on")
+    c, cby, st3 = await relist(c)
+    health = cby.get("sendspin_health")
+    check(isinstance(health, TextSensorInfo) and health.entity_category == EntityCategory.DIAGNOSTIC
+          and last3(health.key, TextSensorState) == "idle", "Sendspin: diagnostic sensor and initial state")
+    page.set(sendspin_health="off")
+    c, cby, st3 = await relist(c)
+    check("sendspin_health" not in cby, "Sendspin: entity removed")
 
 wireless(199)
 atsd("21.5")

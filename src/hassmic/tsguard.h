@@ -5,8 +5,8 @@
  * are being taken at the rate, the output presents at the rate too, so d stays where it is; it moves for real only
  * while they are not (AudioTrack run dry: down by its buffer; a pause long enough for standby and the wake after it:
  * up ~110 ms on checkers) or by at most AudioTrack's buffer when the output stops for a moment and AudioTrack fills
- * up (a route moved to a Bluetooth speaker, guessed).  Only cronos and athena are known to give good timestamps;
- * checkers', crown's and cupcake's may not be, and on a crown (2026.12.08, its player on the normal mixer then) one
+ * up (a route moved to a Bluetooth speaker, guessed).  On cronos even a trusted timestamp jumped from 188 to 3188 ms
+ * behind the slots when the position restarted, and on a crown (2026.12.08, its player on the normal mixer then) one
  * stream's ran away: right at its first reading (256 ms), then 0.6 s more within a second, in steps about as long as
  * the time since the one before (the position held, the time moving on), 36 s within six minutes, while the slots
  * held 120 ms.  Sendspin took the music for late and dropped it every few seconds, and the 10 s mean, 1466 ms, learnt
@@ -22,10 +22,9 @@
  * the slots plus `ref` (tsg_steady: the stream's mean where it agrees with the anchor, else the last clean stream's
  * mean where the anchor is that plus its wake, else the anchor).  A stream's mean over TS_WINDOW_US after the anchor
  * is the next stream's guess (behind_us, waking_us); a refusal after it takes it back (TSG_UNLEARNT).  An output or
- * device that changes under the stream (tsg_rebase) starts the judging anew from the next reading.  Where a model's
- * timestamps are trusted (`watch`) nothing is refused: the same is judged and said, the timing is the timestamp's
- * as before the guard.  Readings
- * from a timestamp not new since the last (extrapolated) are not judged: an underrun stops the position for real.
+ * device that changes under the stream (tsg_rebase) starts the judging anew from the next reading.  Trusted
+ * models (watch) only log doubts, except that no model uses or learns a reading beyond TS_IMPOSSIBLE_US.
+ * Extrapolated readings skip the step and band checks: an underrun stops the position for real.
  * Where the slots were not taken for TS_GAP_US (an underrun, a pause, standby), the readings before are forgotten and
  * the step judges none for TS_SETTLE_US: AudioTrack fills up and the output wakes meanwhile.
  * Pure: tests/unit/tsguard_test.c. */
@@ -46,7 +45,7 @@
 #define TS_RING          24             /* > TS_SPAN_US / TS_EVERY_US */
 #define TS_GAP_US        300000LL       /* the normal mixer may take 96 ms at once */
 #define TS_SETTLE_US     1000000LL
-#define TS_IMPOSSIBLE_US 10000000LL    /* queued past any buffer: AudioTrack's position restarted; refused on watch too */
+#define TS_IMPOSSIBLE_US TS_FIRST_MAX_US /* the same limit mid-stream, even on trusted models */
 #define TS_NEAR_US       100000LL       /* figures this close agree (the normal mixer's 96 ms pieces, the sawtooth) */
 
 enum {                                  /* tsg_reading's events, for the log and the guess */
@@ -62,7 +61,7 @@ enum {                                  /* tsg_reading's events, for the log and
 struct tsg_sample { long long t, d, c; };
 
 struct tsguard {
-    int watch;                          /* 1: judged and said, never refused (the model's timestamps trusted) */
+    int watch;                          /* 1: only impossible readings refused */
     int said_impossible;
     int have_prior;                     /* the last clean stream's mean and wake (us): tsg_steady */
     long long prior, prior_wake;
@@ -125,7 +124,7 @@ static inline int tsg_reading(struct tsguard *g, long long now, long long d, int
 {
     *ev = 0;
     if (g->refused) return 0;
-    if (d > TS_IMPOSSIBLE_US) {
+    if (g->have && d > TS_IMPOSSIBLE_US) {
         if (!g->said_impossible) { g->said_impossible = 1; *ev |= TSG_IMPOSSIBLE; }
         return 0;
     }
@@ -137,7 +136,7 @@ static inline int tsg_reading(struct tsguard *g, long long now, long long d, int
         if (!fresh) return 0;
         if (d < TS_FIRST_MIN_US || d > TS_FIRST_MAX_US) {
             if (!g->refused_first) { g->refused_first = 1; g->first_refused_at = now; *ev |= TSG_FIRST_REFUSED; }
-            if (!g->watch) return 0;
+            if (!g->watch || d > TS_IMPOSSIBLE_US) return 0;
         }
         g->have = 1; g->anchor = d; g->from = now;
         if (!g->rebased) { g->learning = 1; g->ref = d; }

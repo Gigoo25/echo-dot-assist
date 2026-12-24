@@ -64,6 +64,7 @@
 #include <unistd.h>
 #include "scene.h"
 #include "touch.h"
+#include "imgqueue.h"
 
 #define LAYER      1999990000           /* under the band's 2000000000, over every window (type x 10000 + 1000) */
 #define BAND_LAYER 2000000000           /* above every window and ours; the boot animation sits at 2^30 */
@@ -608,10 +609,8 @@ static void p_image(void *ctx, const char *key, int px)
 }
 
 /* decoding, on a thread of its own: jobs in, pictures out (both under img_lock), the UI woken through the pipe */
-#define IMG_JOBS_MAX 32
-struct img_job { char key[40]; int px[8], n, is_art; unsigned seq; uint8_t *data; size_t len; uint32_t *out[8]; struct img_job *next; };
-static struct img_job *jobs_in, *jobs_out;
-static int jobs_in_n;
+static struct img_queue jobs_in;
+static struct img_job *jobs_out;
 static unsigned art_seq;                                         /* UI thread: drops stale async artwork decodes */
 static pthread_mutex_t img_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t img_cv = PTHREAD_COND_INITIALIZER;
@@ -680,8 +679,8 @@ static void *decode_thread(void *arg)
     if ((*vm)->AttachCurrentThread(vm, &env, NULL)) return NULL;
     for (;;) {
         pthread_mutex_lock(&img_lock);
-        while (!jobs_in) pthread_cond_wait(&img_cv, &img_lock);
-        struct img_job *j = jobs_in; jobs_in = j->next; jobs_in_n--;
+        while (!jobs_in.head) pthread_cond_wait(&img_cv, &img_lock);
+        struct img_job *j = img_pop(&jobs_in);
         pthread_mutex_unlock(&img_lock);
         if (j->len && !(*env)->PushLocalFrame(env, 16)) {
             jbyteArray arr = (*env)->NewByteArray(env, (jsize)j->len);
@@ -706,6 +705,15 @@ static void *decode_thread(void *arg)
     return NULL;
 }
 
+static void image_queue(struct img_job *j)
+{
+    pthread_mutex_lock(&img_lock);
+    struct img_job *drop = img_push(&jobs_in, j);
+    if (j) pthread_cond_signal(&img_cv);
+    pthread_mutex_unlock(&img_lock);
+    if (drop) { free(drop->data); free(drop); }
+}
+
 /* hassmic's answer for key at size (0: not said): decoded for the scene's sizes of that bucket alone, never an 80 px
  * picture blown up (takes the bytes) */
 static void image_came(const char *key, int size, uint8_t *data, size_t len)
@@ -718,48 +726,21 @@ static void image_came(const char *key, int size, uint8_t *data, size_t len)
         else i++;
     }
     if (!j->n) { free(data); free(j); return; }                  /* asked for and then no longer wanted */
-    struct img_job *drop = NULL;
-    pthread_mutex_lock(&img_lock);
-    j->next = jobs_in; jobs_in = j; jobs_in_n++;
-    if (jobs_in_n > IMG_JOBS_MAX) {                              /* cap queued compressed buffers while scrolling */
-        struct img_job **p = &jobs_in;
-        while (*p && (*p)->next) p = &(*p)->next;
-        if (*p) { drop = *p; *p = NULL; jobs_in_n--; }
-    }
-    pthread_cond_signal(&img_cv);
-    pthread_mutex_unlock(&img_lock);
-    if (drop) { free(drop->data); free(drop); }
+    image_queue(j);
 }
 
 /* Sendspin album art decoded off the UI thread so track changes never stall frames or pings (takes the bytes) */
 static void art_came(struct scene *s, uint8_t *data, size_t len)
 {
     unsigned seq = ++art_seq;
-    struct img_job *drop = NULL;
-    if (!data || !len) {
+    struct img_job *j = data && len ? calloc(1, sizeof *j) : NULL;
+    if (j) {
+        j->is_art = 1; j->n = 1; j->seq = seq; j->data = data; j->len = len;
+    } else {
         free(data);
-        pthread_mutex_lock(&img_lock);
-        for (struct img_job **p = &jobs_in; *p; ) {
-            if ((*p)->is_art) { drop = *p; *p = drop->next; jobs_in_n--; break; }
-            p = &(*p)->next;
-        }
-        pthread_mutex_unlock(&img_lock);
-        if (drop) { free(drop->data); free(drop); }
         scene_art(s, NULL, 0, 0);
-        return;
     }
-    struct img_job *j = calloc(1, sizeof *j);
-    if (!j) { free(data); scene_art(s, NULL, 0, 0); return; }
-    j->is_art = 1; j->n = 1; j->seq = seq; j->data = data; j->len = len;
-    pthread_mutex_lock(&img_lock);
-    for (struct img_job **p = &jobs_in; *p; ) {                  /* newest track art replaces any queued one */
-        if ((*p)->is_art) { drop = *p; *p = drop->next; jobs_in_n--; break; }
-        p = &(*p)->next;
-    }
-    j->next = jobs_in; jobs_in = j; jobs_in_n++;
-    pthread_cond_signal(&img_cv);
-    pthread_mutex_unlock(&img_lock);
-    if (drop) { free(drop->data); free(drop); }
+    image_queue(j);
 }
 
 static void images_done(struct scene *s)                        /* UI thread: what the decoder made */

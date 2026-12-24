@@ -2,6 +2,13 @@
 #ifndef SENDSPIN_H
 #define SENDSPIN_H
 #include <stddef.h>
+struct sendspin_status {
+    const char *health;
+    unsigned queued_ms, dropped, resyncs;
+    int error_us, have_error;
+};
+struct sendspin_status sendspin_status(void);
+void sendspin_consumed(void);                          /* Android: the player took a slot */
 int  sendspin_start(int port);                          /* listener + player threads; the server dials us */
 void sendspin_init(void);                               /* keys only: for printing the pairing token */
 void sendspin_pairing_token(char *out, size_t outsz);   /* what the operator pastes into the server to pair */

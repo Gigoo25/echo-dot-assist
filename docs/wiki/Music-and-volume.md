@@ -74,6 +74,25 @@ network could play on the Echo or get in between.
 - **On an Echo Show**, Music Assistant's library, search and queue are on the screen too: see
   [Echo Show](Echo-Show.md).
 
+### Check whether music is playing
+
+Open **Music & Bluetooth** on the Echo's settings page. Under **Music Assistant** you can see the playback
+status even with **Sendspin playback in Home Assistant** off. Switch it on to add the **Sendspin playback**
+diagnostic sensor in Home Assistant.
+
+- **idle**: no music stream is open. **buffering**: the Echo is waiting to start playing.
+- **playing**: the Echo is sending music to its audio output. It can't tell whether you can hear the speaker.
+  **muted** means the Sendspin player is muted.
+- **recovering**: the Echo is trying to reopen the audio output. It does this if the queue stops draining for
+  two seconds or a write fails.
+- **silent**: the stream is open but the Echo hasn't sent music to the output for ten seconds. Check the log
+  for “no music written” to see whether audio arrived and whether it came too late.
+
+The page also shows how many milliseconds of music are waiting and, when available, how early or late the music
+is against Music Assistant's clock. **Dropped chunks** counts whole pieces of audio the Echo skipped, not music
+you stopped. **Resyncs** counts how often the Echo had to jump back into sync during playback. Both counts
+start over when hassmic restarts.
+
 ## Music from a phone over Bluetooth
 
 Phones play on the Echo as on any Bluetooth speaker. Pairing, the "Connected to …" announcements and their chimes are

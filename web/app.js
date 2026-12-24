@@ -283,6 +283,13 @@ const HELP = {
   light_band: { help: 'The Echo Show has no light ring: it shows the ring\'s lights as a band along the bottom of the screen, as Alexa did. That is listening, thinking, mic off, calls, volume, timers and Home Assistant\'s "Light ring". This many pixels at the bottom are kept for it, so an app on the screen never has the band over it. 0 gives the whole screen to the apps and shows no band. Default 10, stock\'s line.' },
   bluetooth_announcements: { help: 'Says "Connected to …" and "Disconnected from …" when a phone connects or leaves, in your voice assistant\'s voice, after the chime. Only the words: the chimes are sounds of their own ("Bluetooth connected" and "Bluetooth disconnected" under Sounds), so switching this off keeps them, and they can be off with the words on. Home Assistant speaks the words, and only once "Allow the device to perform Home Assistant actions" is ticked in this Echo\'s ESPHome options (Settings → Devices & services → ESPHome → the Echo → Configure); without it there is the chime only.' },
   bluetooth_announcement_language: { help: 'The language of those sentences. Home Assistant does not tell the Echo which language your voice assistant speaks, so pick the one that matches its voice.' },
+  sendspin_health: { help: 'Adds the diagnostic sensor “Sendspin playback”. Playing means the Echo is writing music to its output, not that the speaker is audible. Silent means no music was written for 10 seconds. Recovering means the Echo is trying to reopen the output. Counts are since hassmic started.',
+    status: () => {
+      const s = state.sendspin;
+      if (!s) return null;
+      const timing = s.error_us == null ? '' : ' · ' + Math.abs(s.error_us / 1000).toFixed(1) + ' ms ' + (s.error_us < 0 ? 'late' : 'early');
+      return h('p', { class: 'help' }, `Now: ${s.health} · ${s.queued_ms} ms buffered${timing} · Dropped chunks: ${s.dropped} · Resyncs: ${s.resyncs}`);
+    } },
   sendspin_unpaired: { help: 'Lets any Music Assistant server on the network play here without pairing. Off: only a server given this Echo\'s "Sendspin pairing token" (a diagnostic entity in Home Assistant) may play.' },
   https_verify: { help: 'Whether the Echo checks the certificate of a Home Assistant that serves HTTPS itself. Home Assistant then gives the Echo https:// addresses for its spoken replies and announcements, usually its external URL. On (the default): the Echo plays them only from a server whose certificate a known authority signed for that very name, as a browser would. A self-signed certificate, or one that does not name the address Home Assistant gives out, is refused: replies stay silent and the log says why. Off: any certificate is taken, so someone on your network could pass the Echo audio of their own instead of Home Assistant\'s. The same goes for a Music Assistant given as https:// or wss:// (Music, Music Assistant on the screen). Plain http:// addresses are not affected.' },
   log_words: { help: "Whether the log keeps what was said to the Echo and what it answered, and the other words and names people give (timers, Wi-Fi networks, Bluetooth devices, light ring designs, the addresses of what it plays). Off (the default): such a line says only how long the text was, \"transcript: (23 characters, not logged)\", so you can still see when the Echo was spoken to, but not what was said. The log stays on the Echo for days, across restarts. On: written whole, which helps when a request is understood wrong. Lines with the same words that a part's detail adds (below) follow this switch as well. In the settings file: a choice for the household." },
@@ -536,6 +543,7 @@ const SUB = {
   screen_motion_wake: 'The screen comes on when someone moves',
   bluetooth_announcements: 'Says when a phone connects or leaves; the chimes are under Sounds',
   bluetooth_announcement_language: 'The language of those sentences',
+  sendspin_health: 'Report playback status to Home Assistant',
   sendspin_unpaired: 'Any Music Assistant server may play here',
   https_verify: 'Checks the certificate of an HTTPS Home Assistant',
   wifi_roaming: 'Moves to a stronger access point of your network',
@@ -1427,7 +1435,8 @@ const PAGE_BUILD = {
       words.length ? titled('Words and timers', words.map(settingRow)) : null].filter(Boolean)));
   },
   media: (el, list) => {
-    const parent = (k) => (HELP[k.name] || {}).parent, plain = list.filter((x) => !x.feature && !parent(x));
+    const card = (x) => x.feature && x.name !== 'sendspin_health';  // playback belongs beside pairing, even with the sensor off
+    const parent = (k) => (HELP[k.name] || {}).parent, plain = list.filter((x) => !card(x) && !parent(x));
     const own = ['bluetooth_note_name', 'bluetooth_reconnect'];       // cards of their own, below
     const music = plain.filter((x) => x.group === 'Music'), bt = plain.filter((x) => x.group !== 'Music' && !own.includes(x.name));
     const btName = plain.find((x) => x.name === 'bluetooth_note_name'), btBack = plain.find((x) => x.name === 'bluetooth_reconnect');
@@ -1435,7 +1444,7 @@ const PAGE_BUILD = {
     el.append(flow([music.length || api ? titled('Music Assistant', api, music.map(settingRow)) : null, bt.length ? titled('Announcements', bt.map(settingRow)) : null,
       btBack ? titled('Connections', settingRow(btBack)) : null,
       btName ? titled('Bluetooth discovery', settingRow(btName)) : null,
-      ...list.filter((x) => x.feature).map((s) => featureCard(s, list.filter((k) => parent(k) === s.name)))].filter(Boolean)));
+      ...list.filter(card).map((s) => featureCard(s, list.filter((k) => parent(k) === s.name)))].filter(Boolean)));
   },
   features: (el, list) => {
     const cards = list.filter((x) => x.feature).map((s) => featureCard(s, list.filter((k) => (HELP[k.name] || {}).parent === s.name)));

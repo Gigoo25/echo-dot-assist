@@ -26,6 +26,7 @@
 #include "statefile.h"
 #include "logread.h"
 #include "tsguard.h"
+#include "sendspin.h"
 #include <stdatomic.h>
 #include <sys/system_properties.h>
 #include <SLES/OpenSLES.h>
@@ -700,6 +701,7 @@ static void play_cb(SLAndroidSimpleBufferQueueItf q, void *ctx)
     if (s->busy) { s->busy--; s->consumed += s->lens[s->head]; s->head = (s->head + 1) % PLAY_NBUF; s->last_cb = now_ms(); }
     pthread_cond_signal(&s->cond);
     pthread_mutex_unlock(&s->lock);
+    if (s == &music) sendspin_consumed();
 }
 
 static void s_close(struct pstream *s, int drain);
@@ -996,11 +998,11 @@ static long long t_queued_us(struct pstream *s)
     double presented = s->ts_pos + (now - s->ts_ns) * 1e-9 * s->rate;
     long long q = llround((w - presented) * 1e6 / s->rate), d = q - slots;
     int ev;
-    tsg_reading(g, now / 1000, d, fresh, taken, &ev);
+    int use = tsg_reading(g, now / 1000, d, fresh, taken, &ev);
     const char *still = g->watch ? ": still timed by it (trusted on this model)" : "";
     if (ev & TSG_FIRST_REFUSED) {
         fprintf(stderr, "audio: music stream: AudioTrack's %stimestamp %.1f ms behind the slots, not believable%s\n",
-                g->watch ? "first " : "", d / 1000.0, g->watch ? still : ": not believed");
+                g->watch ? "first " : "", d / 1000.0, use ? still : "");
         ts_tell(s, now, "up to it");
     }
     if (ev & TSG_ANCHOR)
@@ -1034,8 +1036,7 @@ static long long t_queued_us(struct pstream *s)
         fprintf(stderr, "audio: music stream: AudioTrack's timestamp %.1f ms behind the slots, impossible: not used\n", d / 1000.0);
         ts_tell(s, now, "up to it");
     }
-    if (g->refused) return slots + g->ref;
-    if (d > TS_IMPOSSIBLE_US) return slots + (g->have ? g->ref : behind_us + waking_us);
+    if (g->have && !use) return slots + g->ref;
     if (!g->have) {
         if (g->rebased) return slots + g->ref;      /* the output changed: as before it until a reading of the new one */
         long long deadline = s->opened + TS_FIRST_MS;   /* none believable yet: as before the first */

@@ -4,11 +4,19 @@ What changed for people using the Echo, newest first. Details and measurements a
 
 ## 2026-12-24 — Music timing ignores an impossible timestamp
 
+- **Music Assistant playback status** is on the Echo's **Music & Bluetooth** page. It shows how much music is
+  waiting, how close it is to playing on time and whether the Echo has dropped audio or had to get back in sync.
+  Switch on **Sendspin playback in Home Assistant** there to add the status as a diagnostic sensor.
+- **Skipping or stopping a song cancels music still waiting to play.** If the output queue stops draining for two
+  seconds, the Echo reopens the player. It also wakes less often while waiting for music.
+- **On an Echo Show, scrolling through the library no longer displaces the current song's cover** from the list of
+  pictures waiting to load.
 - **The log says when music is "playing" without sound**, and after a resync what the player had been waiting for.
 - **A push without the model's kernel module stops** instead of taking Wi-Fi motion off the Echo.
 - **A restarted audio position no longer reads as minutes of queued music.** On an Echo Show 5, Android's playback
   position started again from zero mid-stream, and hassmic took it for up to 26 minutes of music still waiting. A
-  reading over 10 seconds is now not used, on every model, and the log says so.
+  reading more than two seconds behind the playback buffers is now ignored on every model. That catches a
+  three-second jump on the Echo Show 5 (2nd gen) too.
 
 ## 2026-12-21 — Music on the Echo Shows no longer cuts out over a bad timestamp
 

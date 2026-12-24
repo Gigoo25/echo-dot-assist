@@ -86,6 +86,7 @@
 #include "update.h"
 #include "sources.h"
 #include "wifi.h"
+#include "sendspin.h"
 #include "radio.h"
 #include "ws.h"
 #include "statefile.h"
@@ -1536,6 +1537,12 @@ static void state_json(int fd, const struct req *r, const uint8_t me[32])
     if (dropin_running()) { char peer[64]; int st = dropin_status(peer, sizeof peer); unsigned at; int res = dropin_last(&at);
         n = app(o, n, cap, ",\"dropin\":{\"state\":\"%s\",\"peer\":\"%s\",\"result\":\"%s\",\"attempt\":%u}",
                               dropin_states[st], peer, res >= 0 ? dropin_results[res] : "", at); }   /* peer: a node, [a-z0-9-] */
+    if (core_sendspin_port) {
+        struct sendspin_status s = sendspin_status();
+        n = app(o, n, cap, ",\"sendspin\":{\"health\":\"%s\",\"queued_ms\":%u,\"dropped\":%u,\"resyncs\":%u,\"error_us\":",
+                s.health, s.queued_ms, s.dropped, s.resyncs);
+        n = s.have_error ? app(o, n, cap, "%d}", s.error_us) : app(o, n, cap, "null}");
+    }
     n = app(o, n, cap, ",\"wifi\":"); n += wifi_current_json(o + n, cap - n);
     if (screen_present()) {                                       /* the screen: its home app, its music pages */
         n = app(o, n, cap, ",\"screen\":"); n += screen_status_json(o + n, cap - n);

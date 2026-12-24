@@ -236,6 +236,16 @@ int main(void)
     snprintf(w, sizeof w, "an output change in the window: the mean not learnt (ended %d, learnt %d)", r.rebase_ended, r.learnt);
     check(r.rebase_ended == 1 && !r.learnt, w);
 
+    /* cronos: a position reset only 3 s in. Never time by it, even on a trusted model. */
+    for (int watch = 0; watch <= 1; watch++) {
+        struct tsguard g; int ev;
+        tsg_reset(&g, watch, 0, 0, 0);
+        tsg_reading(&g, 1000000, 187600, 1, 0, &ev);
+        int ok = tsg_reading(&g, 4000000, 3187700, 1, 3000000, &ev);
+        check(!ok && (ev & TSG_IMPOSSIBLE) && g.sum == 187600 && g.ref == 187600 && g.n == 1,
+              watch ? "watching: a 3 s jump neither used nor learnt" : "cronos: a 3 s jump neither used nor learnt");
+    }
+
     /* AudioTrack's position restarted under the player: minutes "behind", refused on trusted models too */
     {
         struct tsguard g; int ev;
@@ -247,16 +257,13 @@ int main(void)
         check(!(ev & TSG_IMPOSSIBLE), "watching, a restarted position: said once");
     }
 
-    /* watch: the models whose timestamps are trusted, timed as before the guard whatever it says */
+    /* watch: trust the timestamp only within what the output can hold */
     r = run_o((struct scen){ 360, 260 * MS, 0, crown, NULL, frozen_fresh, NULL }, (struct opt){ .watch = 1 });
-    snprintf(w, sizeof w, "watching, issue #408: said once (%d), timed and learnt as before (%d), %.0f ms off at the end",
-             r.refused, r.as_before, r.end_err / MS);
-    check(r.refused == 1 && r.as_before && r.learnt == 1, w);
+    check(r.refused == 1 && !r.learnt && fabs(r.end_err) < 10 * MS, "watching: runaway beyond the buffer, back to the anchor");
 
     r = run_o((struct scen){ 30, 260 * MS, 0, crown, NULL, first_bad, NULL }, (struct opt){ .watch = 1 });
-    snprintf(w, sizeof w, "watching, a first reading 2.5 s behind: said (%d), the anchor all the same, as before (%d)",
-             r.first_refused, r.as_before);
-    check(r.first_refused == 1 && r.anchor == 1 && r.as_before, w);
+    check(r.first_refused == 1 && r.anchor == 1 && fabs(r.anchor_v - 256 * MS) < 10 * MS,
+          "watching: a first reading 2.5 s behind, the next believable one the anchor");
 
     r = run_o((struct scen){ 60, 260 * MS, 0, crown, NULL, drift25, NULL }, (struct opt){ .watch = 1, .have_prior = 1, .prior = 256 * MS, .rebase_at = 5 });
     snprintf(w, sizeof w, "watching, a drift and an output change: nothing changed (%d)", r.as_before);
