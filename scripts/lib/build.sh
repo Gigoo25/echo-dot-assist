@@ -9,6 +9,11 @@
 # $OUT/PREBUILT marks a release's files there: "<tag> <commit> <version>", then their names.  A build here removes them
 # first, or make would take the downloaded binaries (newer than the sources) as up to date.
 
+# a PC without make (NixOS): take it from nixpkgs
+if ! command -v make >/dev/null 2>&1 && command -v nix >/dev/null 2>&1; then
+    make() { nix --extra-experimental-features 'nix-command flakes' shell nixpkgs#gnumake -c make "$@"; }
+fi
+
 _head() { git rev-parse HEAD 2>/dev/null; }
 _vhead() { TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y.%m.%d.%H%M%S; }
 # no changes to tracked files: only then is the release's build this tree's
