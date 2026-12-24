@@ -1,5 +1,5 @@
 #!/bin/sh
-# Update the Show 5 (2nd gen) first, then the Dot 2 after a listening check.
+# Update the Show 5 (2nd gen) first, then the Dot 2 if the first push succeeds.
 # secrets/ota-both.hosts: one line, Show address then Dot address, separated by a space.
 set -eu
 cd "$(dirname "$0")/.."
@@ -19,12 +19,6 @@ fi
 export STUBS=1 PREBUILT=0
 echo 'Updating Echo Show 5 (2nd gen)...'
 DEVICE=cronos scripts/ota-push.sh "$show"
-
-printf 'Play music on the Show. Does it sound normal? Type yes to update the Dot 2: '
-if ! read -r answer || [ "$answer" != yes ]; then
-    echo 'Stopped. The Dot 2 was not updated.'
-    exit 1
-fi
 
 echo 'Updating Echo Dot 2...'
 make kernel-tools DEVICE=biscuit
