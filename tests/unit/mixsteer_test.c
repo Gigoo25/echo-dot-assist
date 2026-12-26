@@ -116,5 +116,10 @@ int main(void)
     r = run((struct sim){ .ppm = 350, .T = 1800, .pickup = 0.015, .absolute = 1 });
     snprintf(what, sizeof what, "steered onto the count with the output 350 ppm fast: %.2f ms short after 30 min", r.off);
     check(fabs(r.off - 65 + 350e-6 * MS_TAU_US / 1000) < 1.5, what);
+    /* picked up half a second late: the whole offset at the reference, then nothing left to glide */
+    r = run((struct sim){ .T = 300, .pickup = 0.49, .absolute = 1 });
+    snprintf(what, sizeof what, "picked up 490 ms late: %.0f ms stepped at once, %.2f ms short after, then %.2f ms a second at the fastest",
+             r.shift, r.off, r.fastest);
+    check(r.shift > 400 && fabs(r.off - 65) < 5 && r.fastest < 1, what);
     return fails ? 1 : 0;
 }

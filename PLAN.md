@@ -1091,6 +1091,10 @@ Run in this order. Each step says what it proves.
       within ±115 ppm (slow excursions: ~1.5 ms early for 30-60 s, twice, then back), mean drift ~+10 ppm. One resync,
       +24.3 ms 0.4 s into a stream that resumed 0.5 s after Music Assistant reconnected, its clock still ±5.33 ms
       (±0.1 after a minute): older builds snap the same. Still to see: the sink's resampler (no PC test reaches it)
+      **A large start offset stepped (2026-12-26).** A Dot 2's log: the count +425.7 and +464.7 ms over the model at the
+      reference; the 10 ms/s glide then crossed sendspin.c's 20 ms every 2.1 s (a run of -20.5 ms resyncs).  Over
+      MS_STEP_US (100 ms) ahead is now applied in one step (`make unit-mixsteer`).  Why they differ that much: not
+      known (on 2026-12-25 two resyncs of -1.3 s came just before).  Not tried on a Dot.
       **The mixer's queue steered by its own count (2026-11-24, issue #225).** Two Echo 2s (radar) in one MA group
       drifted apart audibly over 46 min while both logged `sync err ±0.00 ms, rate +25 ppm`; pause/resume brought them
       back. On the mixer `music_queued_us` was a model only (written minus `CLOCK_MONOTONIC_RAW` at the nominal rate),

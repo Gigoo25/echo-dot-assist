@@ -22,7 +22,8 @@
  * decision: one meaning for every measurement, the latency after the count, board.h music_latency_ms): the model is
  * steered onto the count itself, the same follower from the same reading on, so the start's difference glides out
  * over ~MS_TAU_US (a few ppm for the rate servo, at most MS_GAP_MAX / MS_TAU_US); the mean is still taken, for the
- * log.  absolute 0, the start's difference held, is the unit test's comparison only.  Pure:
+ * log.  But a count more than MS_STEP_US over the model at the reference is applied at once.  absolute 0, the start's
+ * difference held, is the unit test's comparison only.  Pure:
  * tests/unit/mixsteer_test.c. */
 #ifndef MIXSTEER_H
 #define MIXSTEER_H
@@ -35,6 +36,7 @@
 #define MS_EVERY_US  20000LL          /* one reading per 20 ms on average: 10-30 at random (below) */
 #define MS_TAU_US    20000000.0
 #define MS_GAP_MAX   200000LL         /* a reading further off than this from the reference counts as this */
+#define MS_STEP_US   100000LL         /* absolute: more than this queued over the model at the reference is applied at once */
 
 struct mixsteer {
     long long start, last;            /* the stream's first write; the last reading */
@@ -81,6 +83,10 @@ static inline long long ms_update(struct mixsteer *m, long long count, long long
         m->sum += (double)gap; m->n++;
         if (now - m->start >= MS_SKIP_US + MS_LEARN_US && m->n >= MS_MIN_N) {
             m->base = m->sum / m->n; m->target = m->absolute ? 0 : m->base; m->locked = m->hi > m->lo ? 1 : -1;
+            /* A start this far behind (a Dot 2, 2026-12: +426 and +465 ms) glided at 10 ms a second would cross
+             * sendspin.c's 20 ms every 2 s, a skip each: one step, one resync.  Only ahead: a step back past what is
+             * queued would restart the model, and the count only reads that far under it when it reads wrong. */
+            if (m->locked > 0 && m->absolute && m->base > MS_STEP_US) { m->shift = (long long)m->base; return m->shift; }
         }
         return 0;
     }

@@ -2,6 +2,11 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-26 — One skip in place of a string of them
+
+- **On a Dot, music that started far behind its count now jumps once.** It used to catch up in small skips, one every
+  two seconds, for most of a minute.
+
 ## 2026-12-24 — Music timing ignores an impossible timestamp
 
 - **Music Assistant playback status** is on the Echo's **Music & Bluetooth** page. It shows how much music is
